@@ -209,6 +209,14 @@ function Set-WslAutomationScheduledTasks {
         sessions waiting on the owner) from WSL every minute. Defaults to
         'Claude Waiting Feed Publish'.
 
+    .PARAMETER LoginKeepaliveTaskName
+        Name of the scheduled task that keeps the WSL Claude Code login from expiring by making one
+        tiny `claude -p` call whenever the token has under 5 hours left (scripts/keep-claude-login-fresh.sh).
+        Defaults to 'Claude Login Keepalive'.
+
+    .PARAMETER LoginKeepaliveIntervalMinutes
+        How often the keepalive task runs, in minutes. Defaults to 120, well under the 8 hour token life.
+
     .PARAMETER TaskHealthTaskName
         Name of the scheduled task that publishes the daily task health snapshot (counts, states
         and timestamps only) from WSL. Defaults to 'Task Health Publish'.
@@ -347,6 +355,10 @@ function Set-WslAutomationScheduledTasks {
         [string]$MemoryCurationTime = '13:47',
 
         [string]$WaitingFeedTaskName = 'Claude Waiting Feed Publish',
+
+        [string]$LoginKeepaliveTaskName = 'Claude Login Keepalive',
+
+        [int]$LoginKeepaliveIntervalMinutes = 120,
 
         [string]$TaskHealthTaskName = 'Task Health Publish',
 
@@ -835,6 +847,33 @@ function Set-WslAutomationScheduledTasks {
         }
     }
 
+    # --- Claude login keepalive: every 2 hours, wsl.exe as the action -------
+    # Claude Code renews its 8 hour token only on an API call; the AI usage collector reads the
+    # file and reports "login expired" otherwise. Same shape as the waiting feed (wsl.exe directly,
+    # S4U, session 0, indefinite repetition). The script is a no-op while the token has over 5
+    # hours left. No StartWhenAvailable: the next interval simply runs after a wake.
+    $loginKeepaliveArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./keep-claude-login-fresh.sh"
+    $loginKeepaliveAction = New-ScheduledTaskAction -Execute $WslExePath -Argument $loginKeepaliveArguments
+    $loginKeepaliveTrigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).Date) `
+        -RepetitionInterval (New-TimeSpan -Minutes $LoginKeepaliveIntervalMinutes) | ConvertTo-WslLocalTimeTrigger
+    $loginKeepaliveSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+    $loginKeepalivePrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
+
+    $existingLoginKeepaliveTask = Get-ScheduledTask -TaskName $LoginKeepaliveTaskName -ErrorAction SilentlyContinue
+    if ($existingLoginKeepaliveTask) {
+        if ($PSCmdlet.ShouldProcess($LoginKeepaliveTaskName, 'Update scheduled task')) {
+            Set-WslScheduledTask -TaskName $LoginKeepaliveTaskName -Action $loginKeepaliveAction -Trigger $loginKeepaliveTrigger `
+                -Settings $loginKeepaliveSettings -Principal $loginKeepalivePrincipal
+        }
+    }
+    else {
+        if ($PSCmdlet.ShouldProcess($LoginKeepaliveTaskName, 'Register scheduled task')) {
+            Register-WslScheduledTask -TaskName $LoginKeepaliveTaskName -Action $loginKeepaliveAction -Trigger $loginKeepaliveTrigger `
+                -Settings $loginKeepaliveSettings -Principal $loginKeepalivePrincipal
+        }
+    }
+
     # --- Task health publish: one daily trigger, wsl.exe as the action ------
     # Built exactly like the usage census (wsl.exe directly, S4U, session 0, shared catch-up settings):
     # a missed day is caught up on wake, since the snapshot is only a heartbeat the cloud audit compares
@@ -1017,6 +1056,7 @@ function Set-WslAutomationScheduledTasks {
     Write-Information -MessageData "Session miner task '$SessionMinerTaskName' (background/S4U): $WslExePath $sessionMinerArguments (daily at $SessionMinerTime)" -InformationAction Continue
     Write-Information -MessageData "Memory curation task '$MemoryCurationTaskName' (background/S4U): $WslExePath $memoryCurationArguments (weekly on Monday at $MemoryCurationTime)" -InformationAction Continue
     Write-Information -MessageData "Waiting feed task '$WaitingFeedTaskName' (background/S4U): $WslExePath $waitingFeedArguments (repeats every 1 min, indefinitely)" -InformationAction Continue
+    Write-Information -MessageData "Login keepalive task '$LoginKeepaliveTaskName' (background/S4U): $WslExePath $loginKeepaliveArguments (repeats every $LoginKeepaliveIntervalMinutes min, indefinitely)" -InformationAction Continue
     Write-Information -MessageData "Task health task '$TaskHealthTaskName' (background/S4U): $WslExePath $taskHealthArguments (daily at $TaskHealthTime)" -InformationAction Continue
     Write-Information -MessageData "Docker watchdog task '$DockerWatchdogTaskName' (interactive, headless): $ConhostPath $dockerWatchdogArguments (at logon after $DockerWatchdogLogonDelayMinutes min, then every $DockerWatchdogIntervalMinutes min, indefinitely)" -InformationAction Continue
     Write-Information -MessageData "Task Scheduler history (Microsoft-Windows-TaskScheduler/Operational): $taskHistoryResult" -InformationAction Continue

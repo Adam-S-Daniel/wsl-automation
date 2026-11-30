@@ -121,6 +121,13 @@
     Time of day (HH:mm) the memory curation task's weekly (Monday) trigger fires. Defaults to
     '13:47'.
 
+.PARAMETER LoginKeepaliveTaskName
+    Name of the scheduled task that keeps the WSL Claude Code login from expiring. Defaults to
+    'Claude Login Keepalive'.
+
+.PARAMETER LoginKeepaliveIntervalMinutes
+    How often the keepalive task runs, in minutes. Defaults to 120.
+
 .PARAMETER TaskHealthTaskName
     Name of the scheduled task that publishes the daily task health snapshot from WSL. Defaults to
     'Task Health Publish'.
@@ -235,6 +242,10 @@ param(
 
     [string]$MemoryCurationTime = '13:47',
 
+    [string]$LoginKeepaliveTaskName = 'Claude Login Keepalive',
+
+    [int]$LoginKeepaliveIntervalMinutes = 120,
+
     [string]$TaskHealthTaskName = 'Task Health Publish',
 
     [string]$TaskHealthTime = '23:47',
@@ -303,6 +314,7 @@ try {
         -UsageCensusTaskName $UsageCensusTaskName -UsageCensusTime $UsageCensusTime `
         -SessionMinerTaskName $SessionMinerTaskName -SessionMinerTime $SessionMinerTime `
         -MemoryCurationTaskName $MemoryCurationTaskName -MemoryCurationTime $MemoryCurationTime `
+        -LoginKeepaliveTaskName $LoginKeepaliveTaskName -LoginKeepaliveIntervalMinutes $LoginKeepaliveIntervalMinutes `
         -TaskHealthTaskName $TaskHealthTaskName -TaskHealthTime $TaskHealthTime `
         -DockerWatchdogTaskName $DockerWatchdogTaskName -DockerWatchdogIntervalMinutes $DockerWatchdogIntervalMinutes `
         -DockerWatchdogLogonDelayMinutes $DockerWatchdogLogonDelayMinutes -WslExePath $WslExePath -ConhostPath $ConhostPath `

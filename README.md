@@ -225,6 +225,7 @@ updater:
 | Bash in WSL: memory curation (weekly) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: task health (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: waiting feed (every minute) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
+| Bash in WSL: Claude login keepalive (every 2 hours) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
 
 The task actions themselves are unchanged, so **no re-registration is needed**
 when the bootstrap changes; the next run of any task picks it up from the
@@ -906,6 +907,24 @@ up the new PATH.
 - Check it:
   - `(Get-ScheduledTaskInfo -TaskName 'Memory Curation').LastTaskResult` is `0`.
   - In WSL, `tail ~/.cache/memory-curation.log`.
+
+### Claude login keepalive task (default name: `Claude Login Keepalive`)
+
+- Runs `scripts/keep-claude-login-fresh.sh` inside the distro every 2 hours
+  (`-LoginKeepaliveIntervalMinutes`), as a background S4U task for the current
+  user, like the waiting feed.
+- **Why.** Claude Code renews its 8-hour access token only when it makes an API
+  call, then rewrites `~/.claude/.credentials.json`. The AI usage collector reads
+  that file and never refreshes it, so after a quiet stretch its card says
+  "Claude Code login expired". When the token has under 5 hours left, the script
+  makes one `claude -p "reply ok" --max-turns 1` call and checks that `expiresAt`
+  moved. A fresh token costs nothing.
+- It reads only `expiresAt`; the log (`~/.cache/claude-login-keepalive.log`)
+  holds one token-free line per run. Exit 1 means the refresh token itself no
+  longer works, and one interactive `claude` login is needed.
+- Run it now: `Start-ScheduledTask -TaskName 'Claude Login Keepalive'`, or
+  `bash scripts/keep-claude-login-fresh.sh` in the distro. It becomes active
+  after re-running `register-tasks.ps1` from an elevated prompt.
 
 ### Waiting feed task (default name: `Claude Waiting Feed Publish`)
 
