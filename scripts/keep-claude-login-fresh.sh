@@ -44,7 +44,7 @@ finish() {
     local line=$1 code=$2
     printf '%s\n' "$line"
     mkdir -p -- "$(dirname -- "$log_file")"
-    printf '%s exit=%s %s\n' "$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)" "$code" "$line" >>"$log_file"
+    printf '%s exit=%s %s\n' "$(wsl_automation_epoch_format "$now" %Y-%m-%dT%H:%M:%SZ)" "$code" "$line" >>"$log_file"
     if (($(wc -l <"$log_file") > log_max_lines)); then
         tail -n "$((log_max_lines / 2))" -- "$log_file" >"$log_file.tmp" && mv -f -- "$log_file.tmp" "$log_file"
     fi
