@@ -1186,6 +1186,22 @@ Any paths passed via `-LegacyScriptsToArchive` are renamed in place to
 this module replaces are preserved for reference but no longer picked up
 by anything.
 
+## Keeping WSL boot fast: the `/tmp` override
+
+Ubuntu empties `/tmp` during boot, and systemd starts D-Bus, logind and your
+user manager only after that finishes. With a large `/tmp` this takes minutes,
+and every new shell meanwhile reports that `XDG_RUNTIME_DIR` is not a
+directory. [`config/wsl/tmpfiles.d/tmp.conf`](config/wsl/tmpfiles.d/tmp.conf)
+turns off the boot-time wipe and instead removes files unused for 10 days, once
+a day, after boot. Install it once per distro, from the repository root:
+
+```powershell
+wsl.exe -u root -- install -m 0644 config/wsl/tmpfiles.d/tmp.conf /etc/tmpfiles.d/tmp.conf
+```
+
+No restart is needed; it applies from the next boot. `/tmp` then survives a
+restart. To undo it, delete `/etc/tmpfiles.d/tmp.conf`.
+
 ## Pre-trusting workspaces for Claude Code and Codex
 
 Both agents ask for trust once per git working tree, and trusting a parent
