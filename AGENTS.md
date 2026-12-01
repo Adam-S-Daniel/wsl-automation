@@ -401,6 +401,17 @@ change their own linger) and starts the manager.
   "clean up"; the keeper's repair and the user's own recovery both rely on it.
 - The manager is addressed by numeric uid, so no user name reaches a log.
 
+### A large `/tmp` stalls WSL boot
+
+New shells warning `XDG_RUNTIME_DIR ... is not a directory` right after a
+restart, with `systemctl` unable to reach the bus, is not the dead user manager
+above: boot is still running. Check `systemctl list-jobs`, or
+`systemd-analyze blame` once it finishes. Ubuntu's `D /tmp` makes
+`systemd-tmpfiles-setup.service` delete all of `/tmp` before D-Bus and logind
+start; it once took over 8 minutes. Waiting fixes that boot;
+`config/wsl/tmpfiles.d/tmp.conf` (installed by hand, see README) prevents it.
+Do not restart WSL to cure it: that restarts the deletion.
+
 ### CI: three required checks that always run
 
 `.github/workflows/ci.yml` has three jobs, `shell` (ubuntu), `test` (windows)
