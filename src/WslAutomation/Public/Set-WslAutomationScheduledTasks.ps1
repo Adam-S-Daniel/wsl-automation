@@ -757,9 +757,9 @@ function Set-WslAutomationScheduledTasks {
     }
 
     # --- Session miner: one daily trigger, wsl.exe as the action ------------
-    # Built exactly like the usage census task above (wsl.exe directly, S4U, session 0, no
-    # StartWhenAvailable): a missed day is simply mined the next day, since the miner reads
-    # whatever transcripts exist then. It runs only on the owner's own computer (skills-evals
+    # Built exactly like the usage census task above (wsl.exe directly, S4U, session 0, the shared
+    # catch-up settings with StartWhenAvailable): a missed day is caught up once the machine wakes,
+    # and the miner reads whatever transcripts exist then. It runs only on the owner's own computer (skills-evals
     # ADR 0015) and exits 2 without ~/.config/privacy-denylist.txt.
     $sessionMinerArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./run-session-miner.sh"
     $sessionMinerAction = New-ScheduledTaskAction -Execute $WslExePath -Argument $sessionMinerArguments
