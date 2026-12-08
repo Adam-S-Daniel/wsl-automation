@@ -366,7 +366,7 @@ is specific to this repo:
   investigate and to export what a re-registration will replace.
 - **The line to hand over is the installer, as the README's step 4 gives it:**
   from an elevated PowerShell 7.6+ prompt in the Windows checkout
-  (`D:\repos\adam-s-daniel\wsl-automation`),
+  (`<drive>:\repos\<owner>\wsl-automation`),
   `.\scripts\register-tasks.ps1 -BackupDir '<dir>' -ResticRepoDir '<dir>'` —
   re-running it updates the existing tasks in place.
 
