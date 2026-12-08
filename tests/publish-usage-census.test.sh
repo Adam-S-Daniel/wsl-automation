@@ -65,6 +65,9 @@ mkdir -p "$fixture/scripts"
 cat >"$fixture/scripts/publish_usage_census.sh" <<'EOF'
 #!/usr/bin/env bash
 printf 'args:%s\n' "$*"
+if [[ ${STUB_SHOW_EVENTS:-} == 1 ]]; then
+    printf 'events:%s|%s\n' "${USAGE_EVENTS_URL-unset}" "${USAGE_EVENTS_MIRROR-unset}"
+fi
 printf '%b\n' "${STUB_OUTPUT:-stub ok}"
 exit "${STUB_EXIT:-0}"
 EOF
@@ -271,5 +274,109 @@ assert_match "$out" 'GitHub CLI \(gh\) is not installed; install it from https:/
 [[ $out != *'gh exit 127'* ]] || fail 'a missing gh is reported as exit 127'
 pass
 assert_match "$(tail -n 1 "$log_file")" ' exit=1 usage census: the GitHub CLI' 'a missing gh is logged'
+
+# --- The optional usage-events mirror (skills-evals#1265, phase 0.1) -----------------------
+# A scratch private remote holds persistent/usage-events and persistent/other;
+# the stub publisher reports the two settings it was handed. No network is used.
+events_remote="$test_root/events-remote.git"
+events_seed="$test_root/events-seed"
+git init --quiet --bare "$events_remote"
+git init --quiet -b persistent/usage-events "$events_seed"
+git -C "$events_seed" config user.name Test
+git -C "$events_seed" config user.email test@example.com
+git -C "$events_seed" config commit.gpgsign false
+printf 'one\n' >"$events_seed/events.jsonl"
+git -C "$events_seed" add events.jsonl
+git -C "$events_seed" commit --quiet -m 'events one'
+git -C "$events_seed" branch persistent/other
+git -C "$events_seed" push --quiet "file://$events_remote" persistent/usage-events persistent/other
+events_url="file://$events_remote"
+mirror="$test_root/state/usage-events-mirror.git"
+mirror_head() { git --git-dir="$mirror" rev-parse --verify --quiet "refs/heads/$1" || true; }
+remote_head() { git --git-dir="$events_remote" rev-parse --verify --quiet "refs/heads/$1" || true; }
+
+# (l) Neither setting: nothing is created and the publisher is handed neither.
+rc=0
+out=$(env -u USAGE_EVENTS_URL -u USAGE_EVENTS_MIRROR STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'no mirror settings exits 0'
+assert_match "$out" 'events:unset\|unset' 'no mirror settings hand the publisher neither'
+[[ ! -e $mirror ]] || fail 'no mirror settings must not create a mirror'
+pass
+
+# (m) Only the mirror, or only the URL from the settings file: today's behavior.
+rc=0
+out=$(env -u USAGE_EVENTS_URL USAGE_EVENTS_MIRROR="$mirror" STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'a lone mirror setting exits 0'
+[[ ! -e $mirror ]] || fail 'a lone mirror setting must not create or fetch a mirror'
+pass
+printf 'SKILLS_EVALS_URL=file://%s\nUSAGE_EVENTS_URL=%s\n' "$fixture" "$events_url" >"$test_root/url-only.env"
+rc=0
+out=$(env -u USAGE_EVENTS_URL -u USAGE_EVENTS_MIRROR WSL_AUTOMATION_SETTINGS="$test_root/url-only.env" \
+    STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'a lone URL setting exits 0'
+assert_match "$out" 'events:unset\|unset' 'a lone URL in the settings file is not handed to the publisher'
+[[ ! -e $mirror ]] || fail 'a lone URL setting must not create a mirror'
+pass
+
+# (n) First run with both settings (env): the bare mirror is created, fetched, and both are passed.
+rc=0
+out=$(USAGE_EVENTS_URL="$events_url" USAGE_EVENTS_MIRROR="$mirror" STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'first run with a mirror exits 0'
+assert_eq "$(git --git-dir="$mirror" rev-parse --is-bare-repository)" true 'the mirror is a bare repository'
+assert_eq "$(mirror_head persistent/usage-events)" "$(remote_head persistent/usage-events)" 'the first run mirrors persistent/usage-events'
+assert_eq "$(mirror_head persistent/other)" "$(remote_head persistent/other)" 'the first run mirrors every persistent branch'
+assert_match "$out" "events:$events_url\\|$mirror" 'the publisher is handed both settings'
+[[ $out != *'warning'* ]] || fail 'a good fetch must not warn'
+pass
+
+# (o) Normal run: a new remote commit reaches the mirror.
+git -C "$events_seed" -c commit.gpgsign=false commit --quiet --allow-empty -m 'events two'
+git -C "$events_seed" push --quiet "file://$events_remote" persistent/usage-events
+rc=0
+out=$(USAGE_EVENTS_URL="$events_url" USAGE_EVENTS_MIRROR="$mirror" bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'a normal run with a mirror exits 0'
+assert_eq "$(mirror_head persistent/usage-events)" "$(remote_head persistent/usage-events)" 'a normal run advances the mirror'
+
+# (p) Vanished branch: the remote loses it, the mirror keeps it (no --prune), and both are
+# handed to the publisher, which refuses to re-create it.
+held=$(mirror_head persistent/usage-events)
+git --git-dir="$events_remote" branch -D persistent/usage-events >/dev/null
+rc=0
+out=$(USAGE_EVENTS_URL="$events_url" USAGE_EVENTS_MIRROR="$mirror" STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'the wrapper itself still exits with the publisher code'
+assert_eq "$(remote_head persistent/usage-events)" '' 'the branch is gone from the remote'
+assert_eq "$(mirror_head persistent/usage-events)" "$held" 'a vanished branch stays in the mirror'
+assert_match "$out" "events:$events_url\\|$mirror" 'a vanished branch still hands the publisher both settings'
+
+# (q) From the settings file: both keys, the mirror with a ~/ path.
+printf 'SKILLS_EVALS_URL=file://%s\nUSAGE_EVENTS_URL=%s\nUSAGE_EVENTS_MIRROR=~/state/from-file.git\n' \
+    "$fixture" "$events_url" >"$test_root/both.env"
+mkdir -p "$test_root/home"
+rc=0
+out=$(env -u USAGE_EVENTS_URL -u USAGE_EVENTS_MIRROR HOME="$test_root/home" WSL_AUTOMATION_SETTINGS="$test_root/both.env" \
+    STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'both settings from the settings file exit 0'
+assert_eq "$(git --git-dir="$test_root/home/state/from-file.git" rev-parse --is-bare-repository)" true 'a ~/ mirror path is created under HOME'
+assert_match "$out" "events:$events_url\\|$test_root/home/state/from-file.git" 'both file settings reach the publisher'
+
+# (r) A failed fetch warns, never fails the run, and the publisher still gets both.
+before=$(line_count)
+rc=0
+out=$(USAGE_EVENTS_URL="file://$test_root/no-such-events.git" USAGE_EVENTS_MIRROR="$mirror" STUB_SHOW_EVENTS=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'a failed mirror fetch does not fail the run'
+assert_match "$out" 'usage census: warning: the usage events mirror could not be updated' 'a failed mirror fetch warns'
+assert_match "$out" "events:file://$test_root/no-such-events.git\\|$mirror" 'a failed fetch still hands the publisher both settings'
+assert_eq "$(line_count)" "$((before + 1))" 'a failed fetch still logs one line'
+warning_line=$(grep 'usage events mirror could not be updated' <<<"$out")
+[[ $warning_line != *no-such-events* && $warning_line != *"$test_root"* ]] || fail 'the warning must not name the repository or a path'
+pass
+assert_eq "$(mirror_head persistent/other)" "$(remote_head persistent/other)" 'a failed fetch leaves the mirror as it was'
+
+# A mirror path that is not a repository (a file) warns and the run still publishes.
+printf 'not a repo\n' >"$test_root/not-a-dir"
+rc=0
+out=$(USAGE_EVENTS_URL="$events_url" USAGE_EVENTS_MIRROR="$test_root/not-a-dir" bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'an unusable mirror path does not fail the run'
+assert_match "$out" 'usage events mirror could not be updated' 'an unusable mirror path warns'
 
 printf 'PASS: %s assertions\n' "$passed"
