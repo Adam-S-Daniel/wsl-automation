@@ -90,22 +90,23 @@ wake; once a run succeeds, the rest of the day's retries skip silently.
 `Usage Census Publish`, `Session Miner` and `Task Health Publish` set
 `StartWhenAvailable` (plus `RestartCount 3`, `RestartInterval 10 min`); a
 laptop asleep at their minute otherwise skipped the day (result 2147946720,
-`0x800710E0`; the miner went 11-10 to 11-12 without a run). The backup stays
+`0x800710E0`; [evidence](docs/evidence/agents-md-observations.md)). The backup stays
 off it (above) because `wsl --export` dies in the post-wake window; these
 scripts only need a working `wsl.exe`, and the restart interval clears that
-window if a catch-up lands in it. Memory Curation and the other tasks are
-unchanged.
+window if a catch-up lands in it. Memory Curation, the waiting-feed
+publisher, the Docker watchdog and the Codex cloud sync do not set it (a missed
+run is skipped); the Claude settings sync sets it on its own.
 
 ### The daily backup is a live restic backup, not `wsl --export`
 
 The `WSL Ubuntu Daily Backup` task runs `Invoke-WslResticBackup`: restic as
 root inside the running distro, into a repository on a local disk, then a
 one-way robocopy into the OneDrive-synced backup dir. `Invoke-WslBackup`
-(`wsl --export`) stays in the module as a manual-only command.
+(`wsl --export`) is a manual-only command.
 
-- **Why.** `wsl --export` always stops the distro (next section), so every
-  nightly backup killed the running Claude Code sessions. That is not a flag
-  away: in the WSL source, `ExportDistribution` calls `_ConversionBegin`, which
+- **Why.** `wsl --export` always stops the distro (next section), so an
+  export-based nightly backup would kill the running Claude Code sessions.
+  That is not a flag away: in the WSL source, `ExportDistribution` calls `_ConversionBegin`, which
   calls `_TerminateInstanceInternal`. Don't look for an export mode that
   leaves the distro running.
 - **`/mnt/*` is excluded on purpose.** `/mnt/wslg/distro` is a bind mount of
