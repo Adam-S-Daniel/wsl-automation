@@ -782,7 +782,7 @@ function Set-WslAutomationScheduledTasks {
     }
 
     # --- Memory curation: one weekly (Monday) trigger, wsl.exe as the action
-    # Built like the session miner above (wsl.exe directly, S4U, session 0, no StartWhenAvailable):
+    # Built like the session miner above (wsl.exe directly, S4U, session 0), but without StartWhenAvailable:
     # a missed week is simply curated the next Monday. The wrapper bounds its own Claude run at 2
     # hours, so the task's limit of 3 hours only ever stops a wedged wrapper.
     $memoryCurationArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./run-memory-curation.sh"

@@ -78,6 +78,6 @@ Ubuntu powered off 35 ms later and its systemd shutdown unmounted
 
 ## Session Miner skipped days before the catch-up settings
 
-The Session Miner went from 11-10 to 11-12 without a run when its machine was
+The Session Miner went from 2026-11-10 to 2026-11-12 without a run when its machine was
 asleep at the task's minute (Task Scheduler result 2147946720, `0x800710E0`).
 `StartWhenAvailable` on the three daily publish tasks is the fix.
