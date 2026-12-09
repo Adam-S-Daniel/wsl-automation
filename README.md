@@ -197,9 +197,9 @@ there is nothing for the keeper to wait out.
    drop `-NoCodexRemoteControl` from the keeper); re-running without it
    disables them again.
 
-   `Loop Status Publish` is registered **only** with `-EnableLoopStatusTask`
-   (see [Loop status publish task](#loop-status-publish-task-default-name-loop-status-publish)):
-   without the switch nothing about it is registered, updated or removed.
+   `register-tasks.ps1` never registers, updates or removes `Loop Status Publish`;
+   that optional task has its own non-elevated registration script (see
+   [Loop status publish task](#loop-status-publish-task-default-name-loop-status-publish)).
 
 5. **Windows ccstatusline runtime (once per machine).** Run
    `.\scripts\install-ccstatusline.ps1` from a normal PowerShell 7 prompt; see
@@ -229,7 +229,7 @@ updater:
 | Bash in WSL: memory curation (weekly) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: task health (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: waiting feed (every minute) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
-| Bash in WSL: loop status (every 5 minutes, opt-in) | `scripts/update-task-checkout.sh` | at most every 4 minutes | 120 s overall |
+| Bash in WSL: loop status (every 5 minutes, own registration script) | `scripts/update-task-checkout.sh` | at most every 4 minutes | 120 s overall |
 
 The task actions themselves are unchanged, so **no re-registration is needed**
 when the bootstrap changes; the next run of any task picks it up from the
@@ -292,7 +292,7 @@ its placeholder values with yours.
 | `USAGE_EVENTS_URL`, `USAGE_EVENTS_MIRROR` | Usage census, both optional: with both set it keeps a no-prune bare mirror of the private usage-events repository's `persistent/*` branches (see the census task below) |
 | `AGENT_GUIDANCE_URL` | Memory curation (the `_agent-guidance` repository to clone) |
 | `WAITING_FEED_URL` | Waiting feed (the feed repository it pushes to) |
-| `LOOP_STATUS_WORK_DIR`, `LOOP_STATUS_EXPORT_DIR`, `LOOP_STATUS_OUTPUT`, `LOOP_STATUS_METER_HISTORY` | Loop status publish, only if you enable it with `-EnableLoopStatusTask` (its work folder, the folder holding `meter-latest.json`, the status file it writes, the meter history CSV); it also uses `SKILLS_EVALS_URL` |
+| `LOOP_STATUS_WORK_DIR`, `LOOP_STATUS_EXPORT_DIR`, `LOOP_STATUS_OUTPUT`, `LOOP_STATUS_METER_HISTORY` | Loop status publish, only if you register it with `register-loop-status-task.ps1` (its work folder, the folder holding `meter-latest.json`, the status file it writes, the meter history CSV); it also uses `SKILLS_EVALS_URL` |
 | `TASK_HEALTH_URL` | Task health publish (the repository it pushes to) |
 | `CODEX_CLOUD_GUIDANCE_REPOSITORY` | Codex Cloud environment sync (the guidance repository as `owner/name`) |
 | `WSL_AUTOMATION_AGENT_OWNER_ROOTS` | Agent workspace trust scripts and git hook, off Windows only (`:`-separated clone folders; see [Pre-trusting workspaces](#pre-trusting-workspaces-for-claude-code-and-codex)); read by PowerShell, not by the Bash tasks |
@@ -1035,11 +1035,20 @@ up the new PATH.
 
 ### Loop status publish task (default name: `Loop Status Publish`)
 
-- **Opt-in.** `register-tasks.ps1` registers this task only when given
-  `-EnableLoopStatusTask`; without it the task is not registered at all, and
-  re-running the installer without the switch leaves an existing one alone. It
-  is for a machine that also runs the AI Usage dashboard's collector, which
-  reads the status file this task writes.
+- **Opt-in, with its own registration script.** `register-tasks.ps1` does not
+  know this task: it is not in the default set, and re-running the installer
+  neither registers, updates nor removes it. It is for a machine that also runs
+  the AI Usage dashboard's collector, which reads the status file this task
+  writes. Register it, from a normal (non-elevated) PowerShell 7.6+ prompt in
+  the Windows checkout, with:
+
+  ```
+  pwsh -NoProfile -File .\scripts\register-loop-status-task.ps1
+  ```
+
+  It creates the task, or updates it in place when it exists; `-WhatIf` shows
+  what it would do, and `-Unregister` removes the task. It takes `-TaskName`,
+  `-DistroName`, `-ScriptsDir`, `-WslExePath` and `-ConhostPath`.
 - Runs `scripts/publish-loop-status.sh` inside the distro every 5 minutes,
   indefinitely. It runs `scripts/loop_status.py collect` from a persistent
   depth-1 checkout of skills-evals (`SKILLS_EVALS_URL`, kept under
@@ -1059,15 +1068,18 @@ up the new PATH.
   environment. A missing one makes the run exit `2` and log a line naming it.
 - It passes no `--claude-settings` flag, so it never writes Claude Code's
   `settings.json` (only one process may write that file).
-- The action is `wsl.exe` directly, as for the census:
+- The action is `conhost.exe --headless` around `wsl.exe`, the way the AI Usage
+  collector registers itself, so no console window flashes every 5 minutes:
 
   ```
-  C:\Windows\System32\wsl.exe --distribution Ubuntu --cd "<scripts dir>" --exec /bin/bash ./publish-loop-status.sh
+  C:\Windows\System32\conhost.exe --headless "C:\Windows\System32\wsl.exe" --distribution Ubuntu --cd "<scripts dir>" --exec /bin/bash ./publish-loop-status.sh
   ```
 
-- Runs as a background S4U task for the current Windows user (session 0).
-  Allowed on battery, 5 minute execution limit, ignores a second overlapping
-  instance, no `-StartWhenAvailable` (a missed run is skipped). Exit `0`
+- Runs as the current Windows user, only while that user is logged on (the
+  same time the collector runs and the card is read): no S4U, no stored
+  password, no elevated prompt. Allowed on battery, 5 minute execution limit,
+  ignores a second overlapping instance, no `-StartWhenAvailable` (a missed run
+  is skipped). Exit `0`
   published or skipped, `1` the checkout, the collection or the document
   failed, `2` a required setting is missing. Task Health lists it while it is
   registered and leaves it out while it is not.

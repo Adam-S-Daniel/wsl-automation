@@ -4,9 +4,10 @@
 # AI Usage dashboard's collector reads (its `loopStatus.file`) instead of running
 # that script itself.
 #
-# Run every 5 minutes by the 'Loop Status Publish' scheduled task, which calls
-# wsl.exe directly. The task is registered only when register-tasks.ps1 gets
-# -EnableLoopStatusTask: it is for a machine that also runs the AI Usage
+# Run every 5 minutes by the 'Loop Status Publish' scheduled task, which starts
+# wsl.exe through conhost --headless. The task is registered only by its own
+# script, register-loop-status-task.ps1 (per user, no elevated prompt), never by
+# register-tasks.ps1: it is for a machine that also runs the AI Usage
 # collector, and every other install is unaffected by this file.
 #
 # It first updates the shared task checkout from main and re-execs itself

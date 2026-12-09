@@ -99,12 +99,6 @@
     switch both tasks are enabled (even if currently disabled) and the keeper runs without
     -NoCodexRemoteControl. Re-running without it disables them again.
 
-.PARAMETER EnableLoopStatusTask
-    Registers (or updates) the optional 'Loop Status Publish' task, which runs
-    publish-loop-status.sh every 5 minutes for a machine that also runs the AI Usage dashboard's
-    collector. Without this switch the task is not registered at all and an existing one is left
-    alone. The task needs its own settings first; see config/settings.env.example.
-
 .PARAMETER UsageCensusTaskName
     Name of the scheduled task that publishes the daily usage census from WSL. Defaults to
     'Usage Census Publish'.
@@ -229,8 +223,6 @@ param(
 
     [switch]$EnableCodexTasks,
 
-    [switch]$EnableLoopStatusTask,
-
     [string]$UsageCensusTaskName = 'Usage Census Publish',
 
     [string]$UsageCensusTime = '12:37',
@@ -308,7 +300,6 @@ try {
         -ClaudeSettingsSyncIntervalMinutes $ClaudeSettingsSyncIntervalMinutes `
         -ClaudeSettingsSyncLive:$ClaudeSettingsSyncLive `
         -CodexCloudEnvironmentSyncTaskName $CodexCloudEnvironmentSyncTaskName -EnableCodexTasks:$EnableCodexTasks `
-        -EnableLoopStatusTask:$EnableLoopStatusTask `
         -UsageCensusTaskName $UsageCensusTaskName -UsageCensusTime $UsageCensusTime `
         -SessionMinerTaskName $SessionMinerTaskName -SessionMinerTime $SessionMinerTime `
         -MemoryCurationTaskName $MemoryCurationTaskName -MemoryCurationTime $MemoryCurationTime `

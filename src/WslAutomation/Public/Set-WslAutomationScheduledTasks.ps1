@@ -209,17 +209,6 @@ function Set-WslAutomationScheduledTasks {
         sessions waiting on the owner) from WSL every minute. Defaults to
         'Claude Waiting Feed Publish'.
 
-    .PARAMETER LoopStatusTaskName
-        Name of the scheduled task that publishes the loop status file from WSL every 5
-        minutes. Defaults to 'Loop Status Publish'. Used only with -EnableLoopStatusTask.
-
-    .PARAMETER EnableLoopStatusTask
-        Registers (or updates in place) the loop status publish task. Opt-in: without the
-        switch the task is not registered at all, an existing one is left as it is, and
-        nothing else about this function changes. The task is for a machine that also runs
-        the AI Usage dashboard's collector, and its script needs its own settings (see
-        config/settings.env.example).
-
     .PARAMETER TaskHealthTaskName
         Name of the scheduled task that publishes the daily task health snapshot (counts, states
         and timestamps only) from WSL. Defaults to 'Task Health Publish'.
@@ -358,10 +347,6 @@ function Set-WslAutomationScheduledTasks {
         [string]$MemoryCurationTime = '13:47',
 
         [string]$WaitingFeedTaskName = 'Claude Waiting Feed Publish',
-
-        [string]$LoopStatusTaskName = 'Loop Status Publish',
-
-        [switch]$EnableLoopStatusTask,
 
         [string]$TaskHealthTaskName = 'Task Health Publish',
 
@@ -850,37 +835,6 @@ function Set-WslAutomationScheduledTasks {
         }
     }
 
-    # --- Loop status publish: every 5 minutes, wsl.exe as the action, opt-in ------
-    # Registered only with -EnableLoopStatusTask: it feeds the AI Usage dashboard's collector,
-    # which most installs do not run, so without the switch nothing here exists, runs or is
-    # touched. Built like the waiting feed (wsl.exe directly, S4U, session 0, the indefinite
-    # -Once + -RepetitionInterval construction, no StartWhenAvailable: a missed run is skipped
-    # and the next one covers it). The 5 minute limit matches the interval, and IgnoreNew keeps
-    # a slow collection from stacking up behind itself.
-    if ($EnableLoopStatusTask) {
-        $loopStatusArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./publish-loop-status.sh"
-        $loopStatusAction = New-ScheduledTaskAction -Execute $WslExePath -Argument $loopStatusArguments
-        $loopStatusTrigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).Date) `
-            -RepetitionInterval (New-TimeSpan -Minutes 5) | ConvertTo-WslLocalTimeTrigger
-        $loopStatusSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-            -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
-        $loopStatusPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
-
-        $existingLoopStatusTask = Get-ScheduledTask -TaskName $LoopStatusTaskName -ErrorAction SilentlyContinue
-        if ($existingLoopStatusTask) {
-            if ($PSCmdlet.ShouldProcess($LoopStatusTaskName, 'Update scheduled task')) {
-                Set-WslScheduledTask -TaskName $LoopStatusTaskName -Action $loopStatusAction -Trigger $loopStatusTrigger `
-                    -Settings $loopStatusSettings -Principal $loopStatusPrincipal
-            }
-        }
-        else {
-            if ($PSCmdlet.ShouldProcess($LoopStatusTaskName, 'Register scheduled task')) {
-                Register-WslScheduledTask -TaskName $LoopStatusTaskName -Action $loopStatusAction -Trigger $loopStatusTrigger `
-                    -Settings $loopStatusSettings -Principal $loopStatusPrincipal
-            }
-        }
-    }
-
     # --- Task health publish: one daily trigger, wsl.exe as the action ------
     # Built exactly like the usage census (wsl.exe directly, S4U, session 0, shared catch-up settings):
     # a missed day is caught up on wake, since the snapshot is only a heartbeat the cloud audit compares
@@ -1063,9 +1017,6 @@ function Set-WslAutomationScheduledTasks {
     Write-Information -MessageData "Session miner task '$SessionMinerTaskName' (background/S4U): $WslExePath $sessionMinerArguments (daily at $SessionMinerTime)" -InformationAction Continue
     Write-Information -MessageData "Memory curation task '$MemoryCurationTaskName' (background/S4U): $WslExePath $memoryCurationArguments (weekly on Monday at $MemoryCurationTime)" -InformationAction Continue
     Write-Information -MessageData "Waiting feed task '$WaitingFeedTaskName' (background/S4U): $WslExePath $waitingFeedArguments (repeats every 1 min, indefinitely)" -InformationAction Continue
-    if ($EnableLoopStatusTask) {
-        Write-Information -MessageData "Loop status task '$LoopStatusTaskName' (background/S4U): $WslExePath $loopStatusArguments (repeats every 5 min, indefinitely)" -InformationAction Continue
-    }
     Write-Information -MessageData "Task health task '$TaskHealthTaskName' (background/S4U): $WslExePath $taskHealthArguments (daily at $TaskHealthTime)" -InformationAction Continue
     Write-Information -MessageData "Docker watchdog task '$DockerWatchdogTaskName' (interactive, headless): $ConhostPath $dockerWatchdogArguments (at logon after $DockerWatchdogLogonDelayMinutes min, then every $DockerWatchdogIntervalMinutes min, indefinitely)" -InformationAction Continue
     Write-Information -MessageData "Task Scheduler history (Microsoft-Windows-TaskScheduler/Operational): $taskHistoryResult" -InformationAction Continue
