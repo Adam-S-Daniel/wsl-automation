@@ -289,6 +289,7 @@ its placeholder values with yours.
 | Key | Task that uses it |
 | --- | --- |
 | `SKILLS_EVALS_URL` | Usage census and Session miner (the skills-evals repository to clone; the census also dispatches its `explorer-data.yml`) |
+| `ACCOUNT_EXPORT_DIR`, `ACCOUNT_FEED_NAME` | Usage census, both optional: with both set the census also publishes skills-evals' `checks/account.json` (the AI Usage export folder as a WSL path, and the export's feed name for this loop's eval runs); with either missing it says `account checks: skipped` and nothing else changes |
 | `USAGE_EVENTS_URL`, `USAGE_EVENTS_MIRROR` | Usage census, both optional: with both set it keeps a no-prune bare mirror of the private usage-events repository's `persistent/*` branches (see the census task below) |
 | `AGENT_GUIDANCE_URL` | Memory curation (the `_agent-guidance` repository to clone) |
 | `WAITING_FEED_URL` | Waiting feed (the feed repository it pushes to) |
@@ -829,6 +830,13 @@ up the new PATH.
   re-creating a branch the mirror still holds. A failed fetch only adds a
   warning line to the log and the run goes on. With either setting missing,
   nothing changes.
+- Optional account checks: set `ACCOUNT_EXPORT_DIR` (the folder AI Usage's
+  collector writes `usage-hourly.json` to, as a WSL path) and `ACCOUNT_FEED_NAME`
+  (the export's feed name for this loop's eval runs). The wrapper exports each
+  one that is set to `publish_usage_census.sh`, which then also publishes
+  `checks/account.json` (numbers only; see CENSUS.md). With either missing the
+  publisher's summary says `account checks: skipped (<name> not set)`; nothing
+  else changes.
 - The action is `wsl.exe` directly, with no pwsh in between:
 
   ```
