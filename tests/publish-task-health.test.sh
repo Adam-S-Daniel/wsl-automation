@@ -371,7 +371,7 @@ default_count=$(grep -o ',' <<<"$default_line" | wc -l)
 assert_eq "$default_count" 12 'the default list names thirteen tasks'
 assert_match "$default_line" 'ccstatusline Config Sync,WSL Memory Log,Codex Cloud' 'the default list includes the memory log task'
 reset_remote() { rm -rf -- "$test_root/clone"; git --git-dir="$remote" update-ref -d "refs/heads/$feed_ref"; }
-# An optional task (registered only with its opt-in switch) is asked for after the
+# An optional task (registered only by its own script) is asked for after the
 # listed tasks, shown while registered and left out while missing.
 optional_line=$(grep -m1 '^readonly optional_tasks=' "$script")
 assert_eq "$optional_line" "readonly optional_tasks='Loop Status Publish'" 'the loop status job is the optional task'

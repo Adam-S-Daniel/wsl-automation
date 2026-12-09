@@ -74,7 +74,7 @@ export GIT_TERMINAL_PROMPT=0
 readonly log_max_lines=2000
 readonly powershell_timeout=120
 readonly default_tasks='WSL Ubuntu Daily Backup,Claude Code Session Keeper,Claude Code Session Launcher,Codex Remote Control Launcher,ccstatusline Config Sync,WSL Memory Log,Codex Cloud Environment Sync,Usage Census Publish,Session Miner,Memory Curation,Claude Waiting Feed Publish,Task Health Publish,Docker WSL Integration Watchdog'
-# Tasks that exist only where their opt-in switch was given to register-tasks.ps1:
+# Tasks that exist only where their own registration script was run (not part of register-tasks.ps1):
 # listed while registered, left out of the snapshot while missing (a machine that
 # never enabled one would otherwise read as a missing-task finding every day).
 readonly optional_tasks='Loop Status Publish'
