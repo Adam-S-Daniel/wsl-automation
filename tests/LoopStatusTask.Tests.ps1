@@ -110,102 +110,103 @@ Describe 'register-loop-status-task.ps1 shape (PowerShell AST)' {
 }
 
 Describe 'register-loop-status-task.ps1 behavior (Task Scheduler stubbed)' -Skip:(-not $IsWindows) {
+    # No state is shared between the mocks and the tests: the mocks do nothing and the tests ask
+    # Pester what they were called with (-ParameterFilter sees the real, typed arguments).
     BeforeEach {
-        $script:scriptsDir = Join-Path $TestDrive 'scripts'
-        $script:existingTask = $null
-        $script:registered = @()
-        $script:updated = @()
-        $script:unregistered = @()
-
-        Mock Get-ScheduledTask { $script:existingTask }
-        Mock Register-ScheduledTask {
-            $script:registered += [pscustomobject]@{
-                TaskName = $TaskName; Action = $Action; Trigger = $Trigger; Settings = $Settings; Principal = $Principal
-            }
-        }
-        Mock Set-ScheduledTask {
-            $script:updated += [pscustomobject]@{
-                TaskName = $TaskName; Action = $Action; Trigger = $Trigger; Settings = $Settings; Principal = $Principal
-            }
-        }
-        Mock Unregister-ScheduledTask { $script:unregistered += $TaskName }
+        Mock Get-ScheduledTask { $null }
+        Mock Register-ScheduledTask { }
+        Mock Set-ScheduledTask { }
+        Mock Unregister-ScheduledTask { }
     }
 
     It 'registers the task for the current user with the headless wsl.exe action' {
-        & $script:scriptPath -ScriptsDir $script:scriptsDir -WslExePath 'C:\fake\wsl.exe' -ConhostPath 'C:\fake\conhost.exe' 6>$null
+        & $script:scriptPath -ScriptsDir 'C:\fake\scripts' -WslExePath 'C:\fake\wsl.exe' -ConhostPath 'C:\fake\conhost.exe' 6>$null
 
-        $script:registered.Count | Should -Be 1
-        $script:updated.Count | Should -Be 0
-        $task = $script:registered[0]
-        $task.TaskName | Should -Be 'Loop Status Publish'
-        @($task.Action).Count | Should -Be 1
-        $task.Action.Execute | Should -Be 'C:\fake\conhost.exe'
-        $task.Action.Arguments | Should -Be ('--headless "C:\fake\wsl.exe" --distribution Ubuntu --cd "' + $script:scriptsDir + '" --exec /bin/bash ./publish-loop-status.sh')
-
-        @($task.Trigger).Count | Should -Be 1
-        $task.Trigger.Repetition.Interval | Should -Be 'PT5M'
-        [string]::IsNullOrEmpty($task.Trigger.Repetition.Duration) | Should -BeTrue
-        $task.Trigger.StartBoundary | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
-
-        "$($task.Settings.MultipleInstances)" | Should -Be 'IgnoreNew'
-        "$($task.Settings.ExecutionTimeLimit)" | Should -Be 'PT5M'
-        $task.Settings.StartWhenAvailable | Should -BeFalse
-        $task.Settings.DisallowStartIfOnBatteries | Should -BeFalse
-        $task.Settings.StopIfGoingOnBatteries | Should -BeFalse
-
-        "$($task.Principal.LogonType)" | Should -Be 'Interactive'
-        "$($task.Principal.RunLevel)" | Should -Be 'Limited'
-        $task.Principal.UserId | Should -Be "$env:USERDOMAIN\$env:USERNAME"
+        Should -Invoke Set-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter { $TaskName -eq 'Loop Status Publish' }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            @($Action).Count -eq 1 -and
+            $Action.Execute -eq 'C:\fake\conhost.exe' -and
+            $Action.Arguments -ceq '--headless "C:\fake\wsl.exe" --distribution Ubuntu --cd "C:\fake\scripts" --exec /bin/bash ./publish-loop-status.sh'
+        }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            @($Trigger).Count -eq 1 -and
+            $Trigger.Repetition.Interval -eq 'PT5M' -and
+            [string]::IsNullOrEmpty($Trigger.Repetition.Duration)
+        }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Trigger.StartBoundary -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
+        }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            "$($Settings.MultipleInstances)" -eq 'IgnoreNew' -and
+            "$($Settings.ExecutionTimeLimit)" -eq 'PT5M' -and
+            -not $Settings.StartWhenAvailable -and
+            -not $Settings.DisallowStartIfOnBatteries -and
+            -not $Settings.StopIfGoingOnBatteries
+        }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            "$($Principal.LogonType)" -eq 'Interactive' -and
+            "$($Principal.RunLevel)" -eq 'Limited' -and
+            $Principal.UserId -eq "$env:USERDOMAIN\$env:USERNAME"
+        }
     }
 
     It 'honors -TaskName and -DistroName and trims a trailing backslash from -ScriptsDir' {
-        & $script:scriptPath -ScriptsDir ($script:scriptsDir + '\') -DistroName 'Debian' -TaskName 'Custom Loop' `
+        & $script:scriptPath -ScriptsDir 'C:\fake\scripts\' -DistroName 'Debian' -TaskName 'Custom Loop' `
             -WslExePath 'C:\fake\wsl.exe' -ConhostPath 'C:\fake\conhost.exe' 6>$null
 
-        $script:registered.Count | Should -Be 1
-        $script:registered[0].TaskName | Should -Be 'Custom Loop'
-        $script:registered[0].Action.Arguments | Should -BeLike '*--distribution Debian --cd "*" --exec /bin/bash ./publish-loop-status.sh'
-        $script:registered[0].Action.Arguments.Contains('--cd "' + $script:scriptsDir + '" --exec') | Should -BeTrue
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq 'Custom Loop' -and
+            $Action.Arguments -ceq '--headless "C:\fake\wsl.exe" --distribution Debian --cd "C:\fake\scripts" --exec /bin/bash ./publish-loop-status.sh'
+        }
     }
 
     It 'updates the task in place, without a second registration, when it already exists' {
-        $script:existingTask = [pscustomobject]@{ TaskName = 'Loop Status Publish' }
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = 'Loop Status Publish' } }
 
-        & $script:scriptPath -ScriptsDir $script:scriptsDir -WslExePath 'C:\fake\wsl.exe' -ConhostPath 'C:\fake\conhost.exe' 6>$null
+        & $script:scriptPath -ScriptsDir 'C:\fake\scripts' -WslExePath 'C:\fake\wsl.exe' -ConhostPath 'C:\fake\conhost.exe' 6>$null
 
-        $script:updated.Count | Should -Be 1
-        $script:registered.Count | Should -Be 0
-        $script:updated[0].TaskName | Should -Be 'Loop Status Publish'
-        $script:updated[0].Action.Arguments | Should -Match 'publish-loop-status\.sh$'
-        $script:updated[0].Trigger.Repetition.Interval | Should -Be 'PT5M'
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Set-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq 'Loop Status Publish' -and
+            $Action.Arguments -like '*--exec /bin/bash ./publish-loop-status.sh' -and
+            $Trigger.Repetition.Interval -eq 'PT5M' -and
+            "$($Principal.LogonType)" -eq 'Interactive'
+        }
     }
 
     It 'registers and updates nothing under -WhatIf' {
-        & $script:scriptPath -ScriptsDir $script:scriptsDir -WhatIf 6>$null
-        $script:existingTask = [pscustomobject]@{ TaskName = 'Loop Status Publish' }
-        & $script:scriptPath -ScriptsDir $script:scriptsDir -WhatIf 6>$null
+        & $script:scriptPath -ScriptsDir 'C:\fake\scripts' -WhatIf 6>$null
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = 'Loop Status Publish' } }
+        & $script:scriptPath -ScriptsDir 'C:\fake\scripts' -WhatIf 6>$null
 
-        $script:registered.Count | Should -Be 0
-        $script:updated.Count | Should -Be 0
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Set-ScheduledTask -Times 0 -Exactly
     }
 
-    It 'removes an existing task with -Unregister and does nothing when it is not registered' {
-        & $script:scriptPath -Unregister 6>$null
-        $script:unregistered.Count | Should -Be 0
-
-        $script:existingTask = [pscustomobject]@{ TaskName = 'Loop Status Publish' }
+    It 'does nothing with -Unregister when the task is not registered' {
         & $script:scriptPath -Unregister 6>$null
 
-        $script:unregistered | Should -Be @('Loop Status Publish')
-        $script:registered.Count | Should -Be 0
-        $script:updated.Count | Should -Be 0
+        Should -Invoke Unregister-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Set-ScheduledTask -Times 0 -Exactly
+    }
+
+    It 'removes an existing task with -Unregister' {
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = 'Loop Status Publish' } }
+
+        & $script:scriptPath -Unregister 6>$null
+
+        Should -Invoke Unregister-ScheduledTask -Times 1 -Exactly -ParameterFilter { $TaskName -eq 'Loop Status Publish' }
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+        Should -Invoke Set-ScheduledTask -Times 0 -Exactly
     }
 
     It 'removes nothing under -Unregister -WhatIf' {
-        $script:existingTask = [pscustomobject]@{ TaskName = 'Loop Status Publish' }
+        Mock Get-ScheduledTask { [pscustomobject]@{ TaskName = 'Loop Status Publish' } }
 
         & $script:scriptPath -Unregister -WhatIf 6>$null
 
-        $script:unregistered.Count | Should -Be 0
+        Should -Invoke Unregister-ScheduledTask -Times 0 -Exactly
     }
 }
