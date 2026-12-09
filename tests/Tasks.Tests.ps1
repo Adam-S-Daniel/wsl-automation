@@ -1417,6 +1417,125 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
         }
     }
 
+    Context 'the loop status task is opt-in' {
+
+        BeforeEach {
+            Mock -ModuleName WslAutomation Get-ScheduledTask { $null }
+        }
+
+        It 'does not register, update or touch the task without -EnableLoopStatusTask' {
+            Mock -ModuleName WslAutomation Get-ScheduledTask {
+                [pscustomobject]@{ TaskName = $TaskName }
+            }
+
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter { $TaskName -eq 'Loop Status Publish' }
+            Should -Invoke -ModuleName WslAutomation Set-WslScheduledTask -Times 0 -Exactly -ParameterFilter { $TaskName -eq 'Loop Status Publish' }
+            Should -Invoke -ModuleName WslAutomation Get-ScheduledTask -Times 0 -Exactly -ParameterFilter { $TaskName -eq 'Loop Status Publish' }
+            @($script:capturedActions | Where-Object { $_.Argument -match 'publish-loop-status' }).Count | Should -Be 0
+        }
+
+        It 'leaves the registered task set unchanged without the switch' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 14 -Exactly
+            $script:capturedActions.Count | Should -Be 14
+        }
+
+        It 'registers the task as a direct wsl.exe action repeating every 5 minutes indefinitely, S4U, IgnoreNew, with the switch' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -EnableLoopStatusTask -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 15 -Exactly
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Loop Status Publish' -and
+                $Action.Execute -like '*wsl.exe' -and
+                @($Trigger).Count -eq 1 -and $Trigger.IsOnce -eq $true -and
+                $Trigger.Repetition.Interval -eq 'PT5M' -and $null -eq $Trigger.Repetition.Duration -and
+                $Principal.FakePrincipal -and $Principal.LogonType -eq 'S4U' -and
+                $Principal.UserId -eq "$env:USERDOMAIN\$env:USERNAME" -and
+                $Settings.MultipleInstances -eq 'IgnoreNew' -and -not $Settings.StartWhenAvailable -and
+                $Settings.ExecutionTimeLimit -eq (New-TimeSpan -Minutes 5) -and
+                -not $Settings.DisallowStartIfOnBatteries -and -not $Settings.StopIfGoingOnBatteries
+            }
+
+            $loopAction = @($script:capturedActions | Where-Object { $_.Argument -match 'publish-loop-status\.sh' })
+            $loopAction.Count | Should -Be 1
+            $loopAction[0].Argument | Should -Match '--distribution Ubuntu'
+            $loopAction[0].Argument.Contains('--cd "' + $script:scriptsDir + '"') | Should -BeTrue
+            $loopAction[0].Argument | Should -Match '--exec /bin/bash \./publish-loop-status\.sh$'
+            $loopAction[0].Argument | Should -Not -Match 'pwsh'
+        }
+
+        It 'gives the trigger a local start boundary, like every other trigger' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -EnableLoopStatusTask -Confirm:$false
+
+            $fiveMinuteTriggers = @($script:capturedTriggers | Where-Object { $_.Repetition.Interval -eq 'PT5M' -and $_.IsOnce })
+            $fiveMinuteTriggers.Count | Should -BeGreaterThan 0
+            foreach ($trigger in $fiveMinuteTriggers) {
+                $trigger.StartBoundary | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
+            }
+        }
+
+        It 'honors -LoopStatusTaskName, -WslExePath and -DistroName' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -DistroName 'Debian' -EnableLoopStatusTask -LoopStatusTaskName 'Custom Loop' `
+                -WslExePath 'C:\fake\wsl.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Custom Loop' -and
+                $Action.Execute -eq 'C:\fake\wsl.exe' -and
+                $Action.Argument -match '--distribution Debian' -and
+                $Action.Argument -match 'publish-loop-status\.sh'
+            }
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter {
+                $TaskName -eq 'Loop Status Publish'
+            }
+        }
+
+        It 'sanitizes a trailing backslash in ScriptsDir so the --cd argument stays well-formed' {
+            Set-WslAutomationScheduledTasks -ScriptsDir ($script:scriptsDir + '\') -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -EnableLoopStatusTask -Confirm:$false
+
+            $loopAction = $script:capturedActions | Where-Object { $_.Argument -match 'publish-loop-status\.sh' }
+            $loopAction.Argument.Contains('--cd "' + $script:scriptsDir + '" --exec') | Should -BeTrue
+            $loopAction.Argument | Should -Not -Match '\\"'
+        }
+
+        It 'updates the task in place, without a second registration, when it already exists' {
+            Mock -ModuleName WslAutomation Get-ScheduledTask {
+                if ($TaskName -eq 'Loop Status Publish') {
+                    return [pscustomobject]@{ TaskName = 'Loop Status Publish' }
+                }
+                return $null
+            }
+
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -EnableLoopStatusTask -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Set-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Loop Status Publish' -and
+                $Action.Argument -match 'publish-loop-status\.sh' -and
+                $Trigger.Repetition.Interval -eq 'PT5M' -and $Settings.FakeSettings -and $Principal.FakePrincipal
+            }
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter {
+                $TaskName -eq 'Loop Status Publish'
+            }
+        }
+
+        It 'registers nothing and changes nothing under -WhatIf' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -EnableLoopStatusTask -WhatIf
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly
+            Should -Invoke -ModuleName WslAutomation Set-WslScheduledTask -Times 0 -Exactly
+        }
+    }
+
     Context 'when the Docker watchdog task already exists' {
 
         BeforeEach {
@@ -1756,6 +1875,7 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./run-memory-curation.sh')) { 'run-memory-curation.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-waiting-feed.sh')) { 'publish-waiting-feed.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-task-health.sh')) { 'publish-task-health.sh' }
+                if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-loop-status.sh')) { 'publish-loop-status.sh' }
             }
             foreach ($variable in $Node.FindAll({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] }, $true)) {
                 $name = $variable.VariablePath.UserPath
@@ -1779,11 +1899,11 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
         $script:actionCount = $actions.Count
     }
 
-    It 'covers all twelve script actions among fourteen registered task actions' {
-        $script:actionCount | Should -Be 14
-        $script:actionScripts.Count | Should -Be 12
+    It 'covers all thirteen script actions among fifteen registered task actions' {
+        $script:actionCount | Should -Be 15
+        $script:actionScripts.Count | Should -Be 13
         @($script:actionScripts | Sort-Object) | Should -Be @(
-            'ensure-claude-session.ps1', 'ensure-docker-wsl-integration.ps1', 'log-wsl-memory.ps1', 'publish-task-health.sh', 'publish-usage-census.sh', 'publish-waiting-feed.sh', 'run-memory-curation.sh', 'run-session-miner.sh',
+            'ensure-claude-session.ps1', 'ensure-docker-wsl-integration.ps1', 'log-wsl-memory.ps1', 'publish-loop-status.sh', 'publish-task-health.sh', 'publish-usage-census.sh', 'publish-waiting-feed.sh', 'run-memory-curation.sh', 'run-session-miner.sh',
             'sync-ccstatusline-config.ps1', 'sync-claude-settings.ps1', 'sync-codex-cloud-environments.ps1', 'wsl-restic-backup.ps1'
         )
     }
@@ -1849,5 +1969,46 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
         $exitBlocks.Count | Should -Be 1
         @($exitBlocks[0].FindAll({ param($n) $n -is [Management.Automation.Language.ExitStatementAst] }, $true)).Count | Should -Be 1
         $exitBlocks[0].Extent.EndOffset | Should -BeLessThan $import[0].Extent.StartOffset
+    }
+}
+
+Describe 'register-tasks.ps1 forwards -EnableLoopStatusTask (PowerShell AST)' {
+    BeforeAll {
+        $script:wrapperPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts/register-tasks.ps1'
+        $parseErrors = $null
+        $script:wrapperAst = [Management.Automation.Language.Parser]::ParseFile($script:wrapperPath, [ref]$null, [ref]$parseErrors)
+        $parseErrors.Count | Should -Be 0
+        $script:wrapperParameters = @($script:wrapperAst.ParamBlock.Parameters)
+    }
+
+    It 'declares a switch parameter that is off by default' {
+        $parameter = $script:wrapperParameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'EnableLoopStatusTask' }
+        $parameter | Should -Not -BeNullOrEmpty
+        $parameter.StaticType.Name | Should -Be 'SwitchParameter'
+        $parameter.DefaultValue | Should -BeNullOrEmpty
+    }
+
+    It 'passes it, and only it, as a switch to Set-WslAutomationScheduledTasks' {
+        $call = @($script:wrapperAst.FindAll({ param($node)
+            $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Set-WslAutomationScheduledTasks'
+        }, $true))
+        $call.Count | Should -Be 1
+        $forwarded = @($call[0].CommandElements | Where-Object {
+            $_ -is [Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'EnableLoopStatusTask'
+        })
+        $forwarded.Count | Should -Be 1
+        $forwarded[0].Argument.VariablePath.UserPath | Should -Be 'EnableLoopStatusTask'
+    }
+
+    It 'documents the switch in the help and leaves the synopsis alone' {
+        $help = Get-Content -LiteralPath $script:wrapperPath -Raw
+        $help | Should -Match '(?m)^\.PARAMETER EnableLoopStatusTask\r?$'
+        $help | Should -Not -Match '(?s)\.SYNOPSIS[^.]*Loop Status'
+    }
+
+    It 'names every wrapper switch the function knows, so none drifts' {
+        $function = Get-Command -Module WslAutomation -Name Set-WslAutomationScheduledTasks
+        $function.Parameters.ContainsKey('EnableLoopStatusTask') | Should -BeTrue
+        $function.Parameters['EnableLoopStatusTask'].SwitchParameter | Should -BeTrue
     }
 }

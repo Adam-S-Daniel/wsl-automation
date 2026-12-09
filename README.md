@@ -197,6 +197,10 @@ there is nothing for the keeper to wait out.
    drop `-NoCodexRemoteControl` from the keeper); re-running without it
    disables them again.
 
+   `Loop Status Publish` is registered **only** with `-EnableLoopStatusTask`
+   (see [Loop status publish task](#loop-status-publish-task-default-name-loop-status-publish)):
+   without the switch nothing about it is registered, updated or removed.
+
 5. **Windows ccstatusline runtime (once per machine).** Run
    `.\scripts\install-ccstatusline.ps1` from a normal PowerShell 7 prompt; see
    [Windows runtime (one-time)](#windows-runtime-one-time).
@@ -225,6 +229,7 @@ updater:
 | Bash in WSL: memory curation (weekly) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: task health (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: waiting feed (every minute) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
+| Bash in WSL: loop status (every 5 minutes, opt-in) | `scripts/update-task-checkout.sh` | at most every 4 minutes | 120 s overall |
 
 The task actions themselves are unchanged, so **no re-registration is needed**
 when the bootstrap changes; the next run of any task picks it up from the
@@ -287,6 +292,7 @@ its placeholder values with yours.
 | `USAGE_EVENTS_URL`, `USAGE_EVENTS_MIRROR` | Usage census, both optional: with both set it keeps a no-prune bare mirror of the private usage-events repository's `persistent/*` branches (see the census task below) |
 | `AGENT_GUIDANCE_URL` | Memory curation (the `_agent-guidance` repository to clone) |
 | `WAITING_FEED_URL` | Waiting feed (the feed repository it pushes to) |
+| `LOOP_STATUS_WORK_DIR`, `LOOP_STATUS_EXPORT_DIR`, `LOOP_STATUS_OUTPUT`, `LOOP_STATUS_METER_HISTORY` | Loop status publish, only if you enable it with `-EnableLoopStatusTask` (its work folder, the folder holding `meter-latest.json`, the status file it writes, the meter history CSV); it also uses `SKILLS_EVALS_URL` |
 | `TASK_HEALTH_URL` | Task health publish (the repository it pushes to) |
 | `CODEX_CLOUD_GUIDANCE_REPOSITORY` | Codex Cloud environment sync (the guidance repository as `owner/name`) |
 | `WSL_AUTOMATION_AGENT_OWNER_ROOTS` | Agent workspace trust scripts and git hook, off Windows only (`:`-separated clone folders; see [Pre-trusting workspaces](#pre-trusting-workspaces-for-claude-code-and-codex)); read by PowerShell, not by the Bash tasks |
@@ -1027,6 +1033,52 @@ up the new PATH.
   check `(Get-ScheduledTaskInfo -TaskName 'Claude Waiting Feed Publish').LastTaskResult`
   is `0` and `tail ~/.cache/waiting-feed.log` in WSL.
 
+### Loop status publish task (default name: `Loop Status Publish`)
+
+- **Opt-in.** `register-tasks.ps1` registers this task only when given
+  `-EnableLoopStatusTask`; without it the task is not registered at all, and
+  re-running the installer without the switch leaves an existing one alone. It
+  is for a machine that also runs the AI Usage dashboard's collector, which
+  reads the status file this task writes.
+- Runs `scripts/publish-loop-status.sh` inside the distro every 5 minutes,
+  indefinitely. It runs `scripts/loop_status.py collect` from a persistent
+  depth-1 checkout of skills-evals (`SKILLS_EVALS_URL`, kept under
+  `~/.local/state/wsl-automation/loop-status/skills-evals` and refreshed at
+  most every 15 minutes) with a work folder of its own (`LOOP_STATUS_WORK_DIR`),
+  and writes the schema-1 document it prints to `LOOP_STATUS_OUTPUT`: to a
+  temporary file in the same folder, then renamed over the output, and only
+  after the document parses as schema 1 and is within the reader's 256 KB limit.
+  A failed run leaves the previous file in place.
+- **It exits 0 at once** (logging why) when `meter-latest.json` in
+  `LOOP_STATUS_EXPORT_DIR` is missing or more than 15 minutes old: the
+  collector is not running, so nobody reads the card.
+- **Required settings, no defaults:** `LOOP_STATUS_WORK_DIR`,
+  `LOOP_STATUS_EXPORT_DIR`, `LOOP_STATUS_OUTPUT`, `LOOP_STATUS_METER_HISTORY`
+  and `SKILLS_EVALS_URL`, from the
+  [settings file](#settings-file-for-the-bash-tasks-settingsenv) or the
+  environment. A missing one makes the run exit `2` and log a line naming it.
+- It passes no `--claude-settings` flag, so it never writes Claude Code's
+  `settings.json` (only one process may write that file).
+- The action is `wsl.exe` directly, as for the census:
+
+  ```
+  C:\Windows\System32\wsl.exe --distribution Ubuntu --cd "<scripts dir>" --exec /bin/bash ./publish-loop-status.sh
+  ```
+
+- Runs as a background S4U task for the current Windows user (session 0).
+  Allowed on battery, 5 minute execution limit, ignores a second overlapping
+  instance, no `-StartWhenAvailable` (a missed run is skipped). Exit `0`
+  published or skipped, `1` the checkout, the collection or the document
+  failed, `2` a required setting is missing. Task Health lists it while it is
+  registered and leaves it out while it is not.
+- Output is one fixed line per run, for example `loop status: published
+  bytes=18211`, and the same line with a UTC time and exit code is appended to
+  `~/.cache/loop-status.log` (past 6,000 lines the log is cut to its newest
+  3,000).
+- Run it now: `Start-ScheduledTask -TaskName 'Loop Status Publish'`; check
+  `(Get-ScheduledTaskInfo -TaskName 'Loop Status Publish').LastTaskResult` is
+  `0` and `tail ~/.cache/loop-status.log` in WSL.
+
 ### Task health publish task (default name: `Task Health Publish`)
 
 - Runs `scripts/publish-task-health.sh` inside the distro once a day at 23:47
@@ -1041,6 +1093,9 @@ up the new PATH.
   URL (`TASK_HEALTH_URL`, a [required setting](#settings-file-for-the-bash-tasks-settingsenv) with no default), and one parentless commit that replaces the branch
   with `--force-with-lease`, so the branch only ever holds the newest snapshot.
   It never writes `main`. It always publishes: `generated_utc` is the heartbeat.
+- A task registered only by an opt-in switch (`Loop Status Publish`) is listed
+  while it is registered and left out of the snapshot while it is missing, so a
+  machine that never enabled it does not read as a missing-task finding.
 - **Counts, states, numbers and timestamps only.** No path, user name, host
   name, log text or session name is ever read into the file. Each log is
   reduced to a timestamp (and, for a WSL task log, the integer after `exit=` on
