@@ -129,6 +129,8 @@ export TASK_HEALTH_LOG="$test_root/cache/task-health.log"
 export TASK_HEALTH_NOW=$now
 export TASK_HEALTH_PWSH="$test_root/bin/pwsh.exe"
 export TASK_HEALTH_TASKS="$tasks_csv"
+# The optional-task behavior has its own section; the other runs ask for the listed tasks only.
+export TASK_HEALTH_OPTIONAL_TASKS=
 export TASK_HEALTH_RESTIC_SNAPSHOTS="$snapshots"
 export XDG_RUNTIME_DIR="$test_root/run"
 # The checkout bootstrap has its own test (update-task-checkout.test.sh); mark
@@ -368,11 +370,35 @@ assert_match "$default_line" 'Task Health Publish,Docker WSL Integration Watchdo
 default_count=$(grep -o ',' <<<"$default_line" | wc -l)
 assert_eq "$default_count" 12 'the default list names thirteen tasks'
 assert_match "$default_line" 'ccstatusline Config Sync,WSL Memory Log,Codex Cloud' 'the default list includes the memory log task'
+reset_remote() { rm -rf -- "$test_root/clone"; git --git-dir="$remote" update-ref -d "refs/heads/$feed_ref"; }
+# An optional task (registered only with its opt-in switch) is asked for after the
+# listed tasks, shown while registered and left out while missing.
+optional_line=$(grep -m1 '^readonly optional_tasks=' "$script")
+assert_eq "$optional_line" "readonly optional_tasks='Loop Status Publish'" 'the loop status job is the optional task'
+cat >"$FX/ps.json" <<'EOF_JSON'
+[
+  {"name": "Task A", "state": "Ready", "last_run_utc": "2026-09-22T03:00:00Z", "last_result": 0,
+   "last_result_hex": "0x0", "next_run_utc": null},
+  {"name": "Opt Job", "state": "Ready", "last_run_utc": "2026-09-22T03:00:00Z", "last_result": 1,
+   "last_result_hex": "0x1", "next_run_utc": null}
+]
+EOF_JSON
+reset_remote
+TASK_HEALTH_NOW=$((now + 400000)) TASK_HEALTH_TASKS='Task A,Task Gone' TASK_HEALTH_OPTIONAL_TASKS='Opt Job,Opt Absent' run_health
+assert_eq "$rc" 0 'a run with optional tasks exits 0'
+assert_eq "$(remote_jq '[.tasks[].name] | join("|")')" 'Task A|Task Gone|Opt Job' 'a registered optional task is listed after the others, a missing one is not'
+assert_eq "$(remote_jq '.tasks[2].last_result')" 1 'a registered optional task carries its result'
+assert_eq "$(sed -n 1,4p "$PWSH_NAMES" | tr '\n' '|')" 'Task A|Task Gone|Opt Job|Opt Absent|' 'PowerShell is asked for the listed and the optional tasks'
+assert_match "$out" 'tasks=3 missing=1 ' 'a missing optional task is not counted as missing'
+reset_remote
+TASK_HEALTH_NOW=$((now + 400100)) TASK_HEALTH_TASKS='Task A,Opt Absent' TASK_HEALTH_OPTIONAL_TASKS='Opt Absent' run_health
+assert_eq "$(remote_jq '[.tasks[].name] | join("|")')" 'Task A|Opt Absent' 'a task named in the main list stays listed even when missing'
+assert_eq "$(remote_jq '.tasks[1].state')" missing 'and is reported missing'
+
 # --- Portable tools: the same output with BSD date, stat and touch (macOS) -----------
 # shellcheck source=tests/portable-stubs.sh
 . "$repository_root/tests/portable-stubs.sh"
 make_bsd_bin "$test_root/bsd-bin"
-reset_remote() { rm -rf -- "$test_root/clone"; git --git-dir="$remote" update-ref -d "refs/heads/$feed_ref"; }
 reset_remote
 TASK_HEALTH_NOW=$((now + 300000)) run_health
 gnu_json=$(remote_json)

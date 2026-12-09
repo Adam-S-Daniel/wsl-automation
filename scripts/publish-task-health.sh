@@ -74,6 +74,10 @@ export GIT_TERMINAL_PROMPT=0
 readonly log_max_lines=2000
 readonly powershell_timeout=120
 readonly default_tasks='WSL Ubuntu Daily Backup,Claude Code Session Keeper,Claude Code Session Launcher,Codex Remote Control Launcher,ccstatusline Config Sync,WSL Memory Log,Codex Cloud Environment Sync,Usage Census Publish,Session Miner,Memory Curation,Claude Waiting Feed Publish,Task Health Publish,Docker WSL Integration Watchdog'
+# Tasks that exist only where their opt-in switch was given to register-tasks.ps1:
+# listed while registered, left out of the snapshot while missing (a machine that
+# never enabled one would otherwise read as a missing-task finding every day).
+readonly optional_tasks='Loop Status Publish'
 
 dry_run=false
 case "${1:-}" in
@@ -90,6 +94,7 @@ clone_dir=${TASK_HEALTH_DIR:-$HOME/.cache/task-health}
 log_file=${TASK_HEALTH_LOG:-$HOME/.cache/task-health.log}
 now=${TASK_HEALTH_NOW:-$(date +%s)}
 tasks_csv=${TASK_HEALTH_TASKS:-$default_tasks}
+optional_csv=${TASK_HEALTH_OPTIONAL_TASKS-$optional_tasks}
 snapshots_dir=${TASK_HEALTH_RESTIC_SNAPSHOTS:-/mnt/d/Backups/wsl-restic/snapshots}
 
 for dependency in jq git flock mktemp timeout base64 find; do
@@ -131,6 +136,10 @@ target_url=$TASK_HEALTH_URL
 
 # --- Task states: ONE Windows PowerShell call --------------------------------
 names_json=$(jq -Rc 'split(",") | map(select(length > 0))' <<<"$tasks_csv")
+# Optional names the main list does not already hold, asked for after it.
+optional_json=$(jq -Rc 'split(",") | map(select(length > 0))' <<<"$optional_csv" |
+    jq -c --argjson main "$names_json" '. - $main')
+names_json=$(jq -c --argjson optional "$optional_json" '. + $optional' <<<"$names_json")
 pwsh=${TASK_HEALTH_PWSH:-}
 if [[ -z $pwsh ]]; then
     pwsh=$(command -v pwsh.exe 2>/dev/null || true)
@@ -168,12 +177,13 @@ if ps_out=$(WSL_TASK_HEALTH_NAMES=$names_b64 WSLENV="WSL_TASK_HEALTH_NAMES${WSLE
 else
     tasks_error=true
     names_json='[]'
+    optional_json='[]'
     ps_json='[]'
 fi
 
 # Keep only the known fields, in the expected types, for each wanted task in
 # order; a task the call did not return is "missing".
-tasks_json=$(jq -c --argjson names "$names_json" '
+tasks_json=$(jq -c --argjson names "$names_json" --argjson optional "$optional_json" '
     def ts: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") then . else null end;
     . as $rows
     | $names | map(. as $n
@@ -188,6 +198,7 @@ tasks_json=$(jq -c --argjson names "$names_json" '
              last_result_hex: (if ($r.last_result_hex | type) == "string" and ($r.last_result_hex | test("^0x[0-9A-F]{1,16}$")) then $r.last_result_hex else null end),
              next_run_utc: ($r.next_run_utc | ts)}
           end)
+    | map(select(.state != "missing" or (.name as $n | any($optional[]; . == $n) | not)))
 ' <<<"$ps_json")
 
 # --- Output ages: timestamps (and exit codes) only ----------------------------
