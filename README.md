@@ -284,6 +284,7 @@ its placeholder values with yours.
 | Key | Task that uses it |
 | --- | --- |
 | `SKILLS_EVALS_URL` | Usage census and Session miner (the skills-evals repository to clone; the census also dispatches its `explorer-data.yml`) |
+| `USAGE_EVENTS_URL`, `USAGE_EVENTS_MIRROR` | Usage census, both optional: with both set it keeps a no-prune bare mirror of the private usage-events repository's `persistent/*` branches (see the census task below) |
 | `AGENT_GUIDANCE_URL` | Memory curation (the `_agent-guidance` repository to clone) |
 | `WAITING_FEED_URL` | Waiting feed (the feed repository it pushes to) |
 | `TASK_HEALTH_URL` | Task health publish (the repository it pushes to) |
@@ -811,6 +812,17 @@ up the new PATH.
   fine-grained: Actions write). It uses the owner's workstation login, like the
   census push itself, rather than a GitHub App, because this task already runs
   as the owner on this machine.
+- Optional guard against losing the private usage-events branch: set both
+  `USAGE_EVENTS_URL` (the private repository that holds `persistent/usage-events`)
+  and `USAGE_EVENTS_MIRROR` (a path for a bare mirror, under `~/.local/state/`,
+  not `~/.cache`, which the backup skips). Each run then fetches that
+  repository's `+refs/heads/persistent/*:refs/heads/persistent/*` into the mirror
+  (created with `git init --bare` on the first run, never pruned, so a branch
+  deleted on the remote stays in the mirror) and passes both settings to
+  `publish_usage_census.sh`, which stops with a named error instead of
+  re-creating a branch the mirror still holds. A failed fetch only adds a
+  warning line to the log and the run goes on. With either setting missing,
+  nothing changes.
 - The action is `wsl.exe` directly, with no pwsh in between:
 
   ```

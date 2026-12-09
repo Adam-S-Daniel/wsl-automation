@@ -30,6 +30,18 @@
 # one status phrase to the log line and makes the exit code 5 (unless the
 # publisher already failed, whose code is kept), so Task Health shows it.
 #
+# Optional guard against losing the private usage-events branch (skills-evals#1265,
+# phase 0.1). With BOTH USAGE_EVENTS_URL (the private repository that holds
+# persistent/usage-events) and USAGE_EVENTS_MIRROR (a path for a bare mirror,
+# expected under ~/.local/state/, never ~/.cache, which the backup skips) set in
+# the settings file or the environment, each run first fetches that repository's
+# `+refs/heads/persistent/*:refs/heads/persistent/*` into the mirror (created
+# with `git init --bare` on first run, never pruned, so a branch deleted on the
+# remote stays in the mirror) and passes both to publish_usage_census.sh, which
+# then refuses to re-create a branch the mirror still holds. A failed fetch
+# prints one status line and the run goes on: the mirror is a guard, not a
+# dependency. With either one unset nothing changes.
+#
 # Environment seams (for tests):
 #   USAGE_CENSUS_LOG   log file (default: ~/.cache/usage-census.log)
 set -euo pipefail
@@ -63,12 +75,38 @@ if ! command -v gh >/dev/null 2>&1; then
     exit 1
 fi
 
+# The optional mirror settings. wsl_automation_require_setting prints an error
+# and returns 2 for a missing key; here a missing key just means "not enabled".
+events_url=''
+events_mirror=''
+# Read in subshells so that a lone setting is never exported to the publisher.
+if u=$(wsl_automation_require_setting USAGE_EVENTS_URL 2>/dev/null && printf '%s' "$USAGE_EVENTS_URL") \
+    && m=$(wsl_automation_require_setting USAGE_EVENTS_MIRROR 2>/dev/null && printf '%s' "$USAGE_EVENTS_MIRROR"); then
+    events_url=$u
+    events_mirror=$m
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 rc=0
+mirror_note=''
 if git clone --quiet --depth 1 -- "$url" "$tmp/skills-evals" >/dev/null 2>&1; then
+    if [[ -n $events_mirror ]]; then
+        # With both set they go to the publisher whatever the fetch does: a
+        # mirror that could not be updated still guards with what it holds.
+        export USAGE_EVENTS_URL=$events_url USAGE_EVENTS_MIRROR=$events_mirror
+        # Output and errors are discarded: they could name the repository or a path.
+        if ! { [[ -e $events_mirror/HEAD ]] || { mkdir -p -- "$events_mirror" \
+                && git init --bare --quiet -- "$events_mirror"; }; } >/dev/null 2>&1 \
+            || ! timeout --kill-after=5s 120s git --git-dir="$events_mirror" fetch --quiet --no-tags \
+                -- "$events_url" '+refs/heads/persistent/*:refs/heads/persistent/*' >/dev/null 2>&1; then
+            # Not a reason to skip the census (the mirror is a guard, not a dependency).
+            mirror_note='usage census: warning: the usage events mirror could not be updated; the guard uses the copy it already has'
+        fi
+    fi
     out=$(bash "$tmp/skills-evals/scripts/publish_usage_census.sh" "$@" 2>&1) || rc=$?
+    if [[ -n $mirror_note ]]; then out+=$'\n'"$mirror_note"; fi
 else
     out='usage census: could not clone skills-evals'
     rc=1
