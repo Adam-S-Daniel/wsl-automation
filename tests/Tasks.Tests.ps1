@@ -1976,7 +1976,7 @@ Describe 'register-tasks.ps1 forwards -EnableLoopStatusTask (PowerShell AST)' {
     BeforeAll {
         $script:wrapperPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts/register-tasks.ps1'
         $parseErrors = $null
-        $script:wrapperAst = [Management.Automation.Language.Parser]::ParseFile($script:wrapperPath, [ref]$null, $parseErrors)
+        $script:wrapperAst = [Management.Automation.Language.Parser]::ParseFile($script:wrapperPath, [ref]$null, [ref]$parseErrors)
         $parseErrors.Count | Should -Be 0
         $script:wrapperParameters = @($script:wrapperAst.ParamBlock.Parameters)
     }
