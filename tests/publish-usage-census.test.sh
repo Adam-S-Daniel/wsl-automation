@@ -68,6 +68,9 @@ printf 'args:%s\n' "$*"
 if [[ ${STUB_SHOW_EVENTS:-} == 1 ]]; then
     printf 'events:%s|%s\n' "${USAGE_EVENTS_URL-unset}" "${USAGE_EVENTS_MIRROR-unset}"
 fi
+if [[ ${STUB_SHOW_ACCOUNT:-} == 1 ]]; then
+    printf 'account:%s|%s\n' "${ACCOUNT_EXPORT_DIR-unset}" "${ACCOUNT_FEED_NAME-unset}"
+fi
 printf '%b\n' "${STUB_OUTPUT:-stub ok}"
 exit "${STUB_EXIT:-0}"
 EOF
@@ -378,5 +381,35 @@ rc=0
 out=$(USAGE_EVENTS_URL="$events_url" USAGE_EVENTS_MIRROR="$test_root/not-a-dir" bash "$script" 2>&1) || rc=$?
 assert_eq "$rc" 0 'an unusable mirror path does not fail the run'
 assert_match "$out" 'usage events mirror could not be updated' 'an unusable mirror path warns'
+
+# --- The optional account checks (skills-evals#1265, phase 4) -----------------------------
+# The wrapper hands the publisher each of ACCOUNT_EXPORT_DIR and ACCOUNT_FEED_NAME that is
+# set, from the environment or the settings file, and nothing else changes without them.
+
+# (s) Neither setting: the publisher is handed neither, and the run is as before.
+rc=0
+out=$(env -u ACCOUNT_EXPORT_DIR -u ACCOUNT_FEED_NAME STUB_SHOW_ACCOUNT=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'no account settings exits 0'
+assert_match "$out" 'account:unset\|unset' 'no account settings hand the publisher neither'
+
+# (t) Both from the environment reach the publisher.
+rc=0
+out=$(ACCOUNT_EXPORT_DIR=/export/dir ACCOUNT_FEED_NAME=loop-feed STUB_SHOW_ACCOUNT=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'both account settings exit 0'
+assert_match "$out" 'account:/export/dir\|loop-feed' 'both account settings from the environment reach the publisher'
+
+# (u) Both from the settings file reach the publisher.
+printf 'SKILLS_EVALS_URL=file://%s\nACCOUNT_EXPORT_DIR=/from/file\nACCOUNT_FEED_NAME=file-feed\n' "$fixture" >"$test_root/account.env"
+rc=0
+out=$(env -u ACCOUNT_EXPORT_DIR -u ACCOUNT_FEED_NAME WSL_AUTOMATION_SETTINGS="$test_root/account.env" \
+    STUB_SHOW_ACCOUNT=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'account settings from the settings file exit 0'
+assert_match "$out" 'account:/from/file\|file-feed' 'account settings from the settings file reach the publisher'
+
+# (v) A lone setting is handed over as it is: the publisher names the missing one.
+rc=0
+out=$(env -u ACCOUNT_FEED_NAME ACCOUNT_EXPORT_DIR=/export/dir STUB_SHOW_ACCOUNT=1 bash "$script" 2>&1) || rc=$?
+assert_eq "$rc" 0 'a lone account setting exits 0'
+assert_match "$out" 'account:/export/dir\|unset' 'a lone account setting is handed over alone'
 
 printf 'PASS: %s assertions\n' "$passed"

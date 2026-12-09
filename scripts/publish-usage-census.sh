@@ -42,6 +42,14 @@
 # prints one status line and the run goes on: the mirror is a guard, not a
 # dependency. With either one unset nothing changes.
 #
+# Optional account checks (skills-evals#1265 phase 4). ACCOUNT_EXPORT_DIR (the
+# folder AI Usage's collector writes usage-hourly.json to, as a WSL path) and
+# ACCOUNT_FEED_NAME (the name of the export's feed that holds this loop's eval
+# runs), each from the settings file or the environment, are exported to the
+# publisher when set. The publisher runs its account checks only with both and
+# says `account checks: skipped (<name> not set)` otherwise, so with neither
+# set, or a lone one, nothing else changes. No default for either.
+#
 # Environment seams (for tests):
 #   USAGE_CENSUS_LOG   log file (default: ~/.cache/usage-census.log)
 set -euo pipefail
@@ -85,6 +93,14 @@ if u=$(wsl_automation_require_setting USAGE_EVENTS_URL 2>/dev/null && printf '%s
     events_url=$u
     events_mirror=$m
 fi
+
+# The optional account-check settings. A missing key just means "not enabled";
+# each is exported on its own and the publisher names a missing one.
+for account_key in ACCOUNT_EXPORT_DIR ACCOUNT_FEED_NAME; do
+    if account_value=$(wsl_automation_require_setting "$account_key" 2>/dev/null && printf '%s' "${!account_key}"); then
+        export "$account_key=$account_value"
+    fi
+done
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
