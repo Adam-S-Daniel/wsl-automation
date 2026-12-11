@@ -5,7 +5,7 @@ function Set-WslAutomationScheduledTasks {
     .SYNOPSIS
         Registers or updates the scheduled tasks that drive WSL backups, the Claude Code
         session keeper and its two launchers, ccstatusline config sync, the WSL memory log, Codex
-        Cloud environment sync, the daily usage census publish, the daily session miner, the weekly memory curation,
+        Cloud environment sync, the daily usage census publish, the daily session miner, the daily memory curation,
         the every-minute waiting feed publish, the daily task health publish, and the Docker
         Desktop WSL integration watchdog.
 
@@ -197,11 +197,11 @@ function Set-WslAutomationScheduledTasks {
         ten minutes after the usage census so the two never overlap.
 
     .PARAMETER MemoryCurationTaskName
-        Name of the scheduled task that runs the weekly memory curation from WSL. Defaults to
+        Name of the scheduled task that runs the daily memory curation from WSL. Defaults to
         'Memory Curation'.
 
     .PARAMETER MemoryCurationTime
-        Time of day (HH:mm) the memory curation task's weekly (Monday) trigger fires. Defaults
+        Time of day (HH:mm) the memory curation task's daily trigger fires. Defaults
         to '13:47', an hour after the session miner so the two never overlap.
 
     .PARAMETER WaitingFeedTaskName
@@ -273,7 +273,7 @@ function Set-WslAutomationScheduledTasks {
         Registers (or updates) all fourteen scheduled tasks using default names, backup time, and
         keeper/ccstatusline/memory log intervals, the twice-daily Codex Cloud environment sync (left
         disabled, as is the Codex launcher, without -EnableCodexTasks), and the
-        daily usage census publish, the daily session miner, the weekly memory curation, the every-minute waiting feed publish, the daily task health
+        daily usage census publish, the daily session miner, the daily memory curation, the every-minute waiting feed publish, the daily task health
         publish, and the Docker WSL integration watchdog.
 
     .EXAMPLE
@@ -781,13 +781,13 @@ function Set-WslAutomationScheduledTasks {
         }
     }
 
-    # --- Memory curation: one weekly (Monday) trigger, wsl.exe as the action
+    # --- Memory curation: one daily trigger, wsl.exe as the action
     # Built like the session miner above (wsl.exe directly, S4U, session 0), but without StartWhenAvailable:
-    # a missed week is simply curated the next Monday. The wrapper bounds its own Claude run at 2
+    # a missed day is simply curated the next day. The wrapper bounds its own Claude run at 2
     # hours, so the task's limit of 3 hours only ever stops a wedged wrapper.
     $memoryCurationArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./run-memory-curation.sh"
     $memoryCurationAction = New-ScheduledTaskAction -Execute $WslExePath -Argument $memoryCurationArguments
-    $memoryCurationTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At $MemoryCurationTime | ConvertTo-WslLocalTimeTrigger
+    $memoryCurationTrigger = New-ScheduledTaskTrigger -Daily -At $MemoryCurationTime | ConvertTo-WslLocalTimeTrigger
     $memoryCurationSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
     $memoryCurationPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
@@ -1015,7 +1015,7 @@ function Set-WslAutomationScheduledTasks {
     Write-Information -MessageData "Codex Cloud task '$CodexCloudEnvironmentSyncTaskName' (background/S4U, $codexTaskState): $codexCloudSyncArguments (daily at 00:00 and 12:00)" -InformationAction Continue
     Write-Information -MessageData "Usage census task '$UsageCensusTaskName' (background/S4U): $WslExePath $usageCensusArguments (daily at $UsageCensusTime)" -InformationAction Continue
     Write-Information -MessageData "Session miner task '$SessionMinerTaskName' (background/S4U): $WslExePath $sessionMinerArguments (daily at $SessionMinerTime)" -InformationAction Continue
-    Write-Information -MessageData "Memory curation task '$MemoryCurationTaskName' (background/S4U): $WslExePath $memoryCurationArguments (weekly on Monday at $MemoryCurationTime)" -InformationAction Continue
+    Write-Information -MessageData "Memory curation task '$MemoryCurationTaskName' (background/S4U): $WslExePath $memoryCurationArguments (daily at $MemoryCurationTime)" -InformationAction Continue
     Write-Information -MessageData "Waiting feed task '$WaitingFeedTaskName' (background/S4U): $WslExePath $waitingFeedArguments (repeats every 1 min, indefinitely)" -InformationAction Continue
     Write-Information -MessageData "Task health task '$TaskHealthTaskName' (background/S4U): $WslExePath $taskHealthArguments (daily at $TaskHealthTime)" -InformationAction Continue
     Write-Information -MessageData "Docker watchdog task '$DockerWatchdogTaskName' (interactive, headless): $ConhostPath $dockerWatchdogArguments (at logon after $DockerWatchdogLogonDelayMinutes min, then every $DockerWatchdogIntervalMinutes min, indefinitely)" -InformationAction Continue

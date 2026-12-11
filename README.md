@@ -18,7 +18,7 @@ PowerShell automation for a WSL2 Ubuntu distro on Windows:
 - A daily usage census publish (see "Usage census task" below).
 - A daily session miner run that turns your own Claude Code transcripts into
   redacted lesson proposals (see "Session miner task" below).
-- A weekly memory curation run that tidies Claude Code's private memory notes
+- A daily memory curation run that tidies Claude Code's private memory notes
   in both Claude homes on this machine (see "Memory curation task" below).
 - An every-minute feed of the Claude Code cloud sessions waiting on you (see
   "Waiting feed task" below).
@@ -226,7 +226,7 @@ updater:
 | PowerShell (backup, keeper, ccstatusline, memory log, Claude settings sync, Codex Cloud, Docker watchdog) | `scripts/update-task-checkout.ps1` (`Initialize-WslAutomationTask`) | every run | 30 s per Git call |
 | Bash in WSL: usage census (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: session miner (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
-| Bash in WSL: memory curation (weekly) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
+| Bash in WSL: memory curation (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: task health (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: waiting feed (every minute) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
 | Bash in WSL: loop status (every 5 minutes, own registration script) | `scripts/update-task-checkout.sh` | at most every 4 minutes | 120 s overall |
@@ -895,8 +895,8 @@ up the new PATH.
 
 ### Memory curation task (default name: `Memory Curation`)
 
-- Runs `scripts/run-memory-curation.sh` inside the distro once a week, on
-  Monday at 13:47 (`-MemoryCurationTime`), an hour after the session miner. It
+- Runs `scripts/run-memory-curation.sh` inside the distro once a day, at
+  13:47 (`-MemoryCurationTime`), an hour after the session miner. It
   is the machine half of the routine in
   [_agent-guidance's `docs/routines/memory-curation.md`](https://github.com/Adam-S-Daniel/_agent-guidance/blob/main/docs/routines/memory-curation.md):
   the wrapper shallow-clones `_agent-guidance` `main` and starts a headless

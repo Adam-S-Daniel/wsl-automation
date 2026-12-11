@@ -114,11 +114,11 @@
     Time of day (HH:mm) the session miner task's daily trigger fires. Defaults to '12:47'.
 
 .PARAMETER MemoryCurationTaskName
-    Name of the scheduled task that runs the weekly memory curation from WSL. Defaults to
+    Name of the scheduled task that runs the daily memory curation from WSL. Defaults to
     'Memory Curation'.
 
 .PARAMETER MemoryCurationTime
-    Time of day (HH:mm) the memory curation task's weekly (Monday) trigger fires. Defaults to
+    Time of day (HH:mm) the memory curation task's daily trigger fires. Defaults to
     '13:47'.
 
 .PARAMETER TaskHealthTaskName
