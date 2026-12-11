@@ -188,9 +188,22 @@ if [[ ! -d $temporary_dir || $temporary_dir != "${runtime_dir%/}"/* ]]; then
 fi
 trap 'rm -rf -- "$temporary_dir"' EXIT
 
-# This refreshes expiring credentials without an interactive login flow.
-if ! codex cloud list --limit 1 >/dev/null 2>&1; then
-    printf '%s\n' 'Codex login refresh failed' >&2
+# Codex before 0.175.0 refreshed expiring credentials as a side effect of
+# `codex cloud list`. 0.175.0 removed `codex cloud`, and no replacement command
+# is known to refresh the login without running a Cloud task, so on a Codex
+# without it we only check that a login exists (`codex login status`); an expired
+# token then fails at the first request, not here.
+# Probe the top-level command list, not `codex cloud --help`: Codex takes an
+# optional positional prompt, so on a Codex without the subcommand that call
+# can print the top-level help and exit 0.
+codex_help=$(codex --help 2>/dev/null || true)
+if grep -Eq '^[[:space:]]+cloud([[:space:]]|$)' <<<"$codex_help"; then
+    if ! codex cloud list --limit 1 >/dev/null 2>&1; then
+        printf '%s\n' 'Codex login refresh failed' >&2
+        exit 1
+    fi
+elif ! codex login status >/dev/null 2>&1; then
+    printf '%s\n' 'Codex login status check failed' >&2
     exit 1
 fi
 
