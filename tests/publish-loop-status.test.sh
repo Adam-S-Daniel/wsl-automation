@@ -91,10 +91,14 @@ export STUB_OUTPUT_DIR="$test_root/published"
 export STUB_OUTPUT_DIR_LISTING="$test_root/listing"
 mkdir -p "$LOOP_STATUS_EXPORT_DIR" "$STUB_OUTPUT_DIR"
 meter="$LOOP_STATUS_EXPORT_DIR/meter-latest.json"
+run_record="$LOOP_STATUS_EXPORT_DIR/collector-run.json"
 
 set_meter_age() { # seconds old at the fixed clock
     printf '%s\n' '{"schema":1}' >"$meter"
     touch -d "@$((now - $1))" -- "$meter"
+}
+set_run_record() { # ran_at this many seconds before the fixed clock; content, not mtime
+    printf '{"schema":1,"ran_at":"%s"}\n' "$(date -u -d "@$((now - $1))" +%Y-%m-%dT%H:%M:%SZ)" >"$run_record"
 }
 call_count() { if [[ -f $STUB_CALLS ]]; then wc -l <"$STUB_CALLS" | tr -d ' '; else echo 0; fi; }
 log_count() { if [[ -f $LOOP_STATUS_LOG ]]; then wc -l <"$LOOP_STATUS_LOG" | tr -d ' '; else echo 0; fi; }
@@ -138,9 +142,9 @@ rm -rf -- "$LOOP_STATUS_CHECKOUT"
 # --- A stale or missing meter-latest.json: exit 0 at once, nothing collected -----
 rm -f -- "$meter"
 run
-assert_eq "$rc" 0 'a missing meter-latest.json exits 0'
-assert_match "$out" '^loop status: skipped: meter-latest.json is missing' 'a missing meter-latest.json says why'
-assert_match "$(last_log)" ' exit=0 loop status: skipped: meter-latest.json is missing' 'the skip is logged'
+assert_eq "$rc" 0 'no collector file at all exits 0'
+assert_eq "$out" 'loop status: skipped: neither collector-run.json nor meter-latest.json exists, so the collector is not running' 'no file at all says why'
+assert_match "$(last_log)" ' exit=0 loop status: skipped: neither collector-run.json nor meter-latest.json exists' 'the skip is logged'
 set_meter_age 901
 run
 assert_eq "$rc" 0 'a meter-latest.json over 15 minutes old exits 0'
@@ -150,6 +154,71 @@ run
 assert_eq "$out" 'loop status: skipped: meter-latest.json is 120 minutes old, so the collector is not running' 'a much older file says its age'
 assert_eq "$(call_count)" 0 'a skipped run collects nothing'
 [[ ! -e $LOOP_STATUS_CHECKOUT && ! -e $LOOP_STATUS_OUTPUT ]] || fail 'a skipped run neither clones nor writes'
+pass
+
+# --- The collector's run record: the collector can run with no fresh reading -------
+# During a hold on the usage endpoint the collector runs every 5 minutes but
+# meter-latest.json stands still (2026-12-10: 126 of 515 runs skipped while it ran).
+# collector-run.json is written on every run; the newest of the two signs counts.
+# A skip must leave nothing behind, so each case checks the collector was not called.
+skips() { # a skipped run: exit 0, the collector not called, and the message given
+    run
+    assert_eq "$rc" 0 "$2: exits 0"
+    assert_eq "$out" "$1" "$2: message"
+    assert_eq "$(call_count)" 0 "$2: collects nothing"
+}
+collects() { # a collecting run: published once; then reset for the next case
+    run
+    assert_eq "$rc" 0 "$1: exits 0"
+    assert_eq "$out" 'loop status: published bytes=29' "$1: publishes"
+    assert_eq "$(call_count)" 1 "$1: the collector runs once"
+    assert_eq "$(sed -n 1p "$STUB_CALLS")" "collect --work $LOOP_STATUS_WORK_DIR --meter-history $LOOP_STATUS_METER_HISTORY --meter-latest $meter" "$1: the collector gets the same arguments"
+    rm -f -- "$STUB_CALLS" "$LOOP_STATUS_OUTPUT"
+}
+# The defect: a stale meter file with a collector that ran a minute ago.
+set_meter_age 7200
+set_run_record 60
+collects 'a stale meter-latest.json with a fresh run record'
+set_run_record 900
+collects 'a run record exactly 15 minutes old'
+set_run_record 901
+skips 'loop status: skipped: collector-run.json is 15 minutes old, so the collector is not running' 'a stale meter and a run record 901 s old'
+# The record's CONTENT is the time, never its modification time.
+touch -d "@$now" -- "$run_record"
+skips 'loop status: skipped: collector-run.json is 15 minutes old, so the collector is not running' 'a run record with a fresh mtime but an old ran_at'
+set_run_record 7300
+skips 'loop status: skipped: meter-latest.json is 120 minutes old, so the collector is not running' 'both stale: the newer sign is named, here the meter file'
+# The newest sign wins in both directions.
+set_meter_age 60
+set_run_record 7200
+collects 'a fresh meter-latest.json with a stale run record'
+rm -f -- "$meter"
+set_run_record 120
+collects 'a run record and no meter-latest.json yet (no reading since the collector began)'
+# A record that cannot be trusted counts for nothing: the meter file decides.
+set_meter_age 7200
+for bad in '{"schema":2,"ran_at":"2026-09-21T14:13:00Z"}' '{"schema":true,"ran_at":"2026-09-21T14:13:00Z"}' \
+    '{"schema":1}' '{"schema":1,"ran_at":"2026-09-21T14:13:00"}' '{"schema":1,"ran_at":1790000000}' \
+    '{"schema":1,"ran_at":"2026-13-45T99:99:99Z"}' '[1]' 'not json' ''; do
+    printf '%s\n' "$bad" >"$run_record"
+    skips 'loop status: skipped: meter-latest.json is 120 minutes old, so the collector is not running' "an invalid run record ($bad) with a stale meter"
+done
+printf '{"schema":1,"ran_at":"%s"}\n' "$(date -u -d "@$((now + 901))" +%Y-%m-%dT%H:%M:%SZ)" >"$run_record"
+skips 'loop status: skipped: meter-latest.json is 120 minutes old, so the collector is not running' 'a run record dated over 15 minutes ahead of the clock is no evidence'
+printf '{"schema":1,"ran_at":"%s"}\n' "$(date -u -d "@$((now + 900))" +%Y-%m-%dT%H:%M:%SZ)" >"$run_record"
+collects 'a run record up to 15 minutes ahead of the clock (clock skew between the two sides)'
+rm -f -- "$run_record"
+set_meter_age 900
+printf '%s\n' 'not json' >"$run_record"
+collects 'a fresh meter-latest.json with an invalid run record'
+rm -f -- "$run_record" "$STUB_CALLS" "$LOOP_STATUS_OUTPUT"
+rm -rf -- "$LOOP_STATUS_CHECKOUT"
+# A folder for a record is no record.
+mkdir -- "$run_record"
+set_meter_age 7200
+skips 'loop status: skipped: meter-latest.json is 120 minutes old, so the collector is not running' 'a directory where the run record should be'
+rmdir -- "$run_record"
+[[ ! -e $LOOP_STATUS_CHECKOUT && ! -e $LOOP_STATUS_OUTPUT ]] || fail 'the skips neither clone nor write'
 pass
 
 # --- A fresh meter-latest.json: clone, collect, publish ---------------------------

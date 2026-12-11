@@ -1066,9 +1066,17 @@ up the new PATH.
   temporary file in the same folder, then renamed over the output, and only
   after the document parses as schema 1 and is within the reader's 256 KB limit.
   A failed run leaves the previous file in place.
-- **It exits 0 at once** (logging why) when `meter-latest.json` in
-  `LOOP_STATUS_EXPORT_DIR` is missing or more than 15 minutes old: the
-  collector is not running, so nobody reads the card.
+- **It exits 0 at once** (logging why) when the collector is not running, so
+  nobody reads the card: the newest sign of life in `LOOP_STATUS_EXPORT_DIR` is
+  more than 15 minutes old, or there is none. The signs are `ran_at` in
+  `collector-run.json`, which the collector writes on every run, and the
+  modification time of `meter-latest.json`, which it writes only when its usage
+  reading succeeded (a collector that predates `collector-run.json` writes only
+  that). `meter-latest.json` alone would skip every run for the hours the usage
+  endpoint holds the collector off, although the collector runs every 5 minutes;
+  such a run collects on the old reading, which the status document marks as too
+  old to trust. No setting is involved: both files sit in the folder
+  `LOOP_STATUS_EXPORT_DIR` already names.
 - **Required settings, no defaults:** `LOOP_STATUS_WORK_DIR`,
   `LOOP_STATUS_EXPORT_DIR`, `LOOP_STATUS_OUTPUT`, `LOOP_STATUS_METER_HISTORY`
   and `SKILLS_EVALS_URL`, from the
