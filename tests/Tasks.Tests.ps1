@@ -631,15 +631,14 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             $minerAction.Argument | Should -Not -Match '\\"'
         }
 
-        It 'registers the memory curation task as a direct wsl.exe action with one weekly Monday trigger, S4U, a 3 hour limit, and no catch-up setting' {
+        It 'registers the memory curation task as a direct wsl.exe action with one daily trigger, S4U, a 3 hour limit, and no catch-up setting' {
             Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
                 -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
 
             Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
                 $TaskName -eq 'Memory Curation' -and
                 $Action.Execute -like '*wsl.exe' -and
-                @($Trigger).Count -eq 1 -and $Trigger.IsWeekly -and -not $Trigger.IsDaily -and
-                @($Trigger.DaysOfWeek).Count -eq 1 -and $Trigger.DaysOfWeek[0] -eq 'Monday' -and $Trigger.At -eq '13:47' -and
+                @($Trigger).Count -eq 1 -and $Trigger.IsDaily -and $Trigger.At -eq '13:47' -and
                 $Principal.FakePrincipal -and
                 $Settings.ExecutionTimeLimit.TotalHours -eq 3 -and $Settings.MultipleInstances -eq 'IgnoreNew' -and
                 -not $Settings.DisallowStartIfOnBatteries -and -not $Settings.StopIfGoingOnBatteries -and
@@ -1339,7 +1338,7 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             Should -Invoke -ModuleName WslAutomation Set-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
                 $TaskName -eq 'Memory Curation' -and
                 $Action.Argument -match 'run-memory-curation\.sh' -and
-                $Trigger.IsWeekly -and $Settings.FakeSettings -and $Principal.FakePrincipal
+                $Trigger.IsDaily -and $Settings.FakeSettings -and $Principal.FakePrincipal
             }
         }
 
