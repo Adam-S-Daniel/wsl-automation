@@ -925,7 +925,9 @@ Describe 'Start-ClaudeSessionResume' {
                 $mockCalls = $script:LastWslArgs
                 # Everything before the final exec: stop at "cd --" so claude is never run.
                 $trust = $mockCalls[6].Substring(0, $mockCalls[6].IndexOf('cd -- "$1"'))
-                & bash -c "HOME='$home1'; $trust" bash $Cwd 2>&1 | Out-Null
+                # On the Windows runner bash is Git Bash, which needs a POSIX form of the path.
+                $bashHome = if ($IsWindows) { (& cygpath -u $home1).Trim() } else { $home1 }
+                & bash -c "HOME='$bashHome'; $trust" bash $Cwd 2>&1 | Out-Null
                 $path = Join-Path $home1 '.claude.json'
                 if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
             }
