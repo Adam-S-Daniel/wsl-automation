@@ -14,7 +14,14 @@ fail() {
 make_fakes() {
     mkdir -p "$test_root/bin" "$test_root/codex"
     printf '%s\n' '{"tokens":{"access_token":"test-access","account_id":"test-account"}}' >"$test_root/codex/auth.json"
-    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$test_root/bin/codex"
+    cat >"$test_root/bin/codex" <<'EOF'
+#!/usr/bin/env bash
+# FAKE_CODEX_NO_CLOUD=1 models Codex 0.175.0+, which removed `codex cloud`.
+[[ -z ${FAKE_REQUEST_DIR:-} ]] || printf '%s\n' "$*" >>"$FAKE_REQUEST_DIR/codex-calls"
+if [[ ${FAKE_CODEX_NO_CLOUD:-0} == 1 && ${1:-} == cloud ]]; then exit 2; fi
+if [[ ${FAKE_CODEX_LOGIN_FAIL:-0} == 1 && ${1:-} == login ]]; then exit 1; fi
+exit 0
+EOF
     cat >"$test_root/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -214,6 +221,20 @@ grep -qF 'CODEX_CLOUD_GUIDANCE_REPOSITORY is not set; set it in ~/.config/wsl-au
 printf '# comment\nOTHER_KEY=ignored\n\nCODEX_CLOUD_GUIDANCE_REPOSITORY=Adam-S-Daniel/_agent-guidance\n' >"$test_root/settings.env"
 (unset CODEX_CLOUD_GUIDANCE_REPOSITORY; WSL_AUTOMATION_SETTINGS="$test_root/settings.env" run_sync "$test_root/file-setting.out" --dry-run) || fail 'settings file value was not used'
 grep -qxF 'Codex Cloud environment sync dry run: 2 proposed changes, 0 unchanged' "$test_root/file-setting.out" || fail 'settings file value did not select the guidance repository'
+
+# Credential step: a Codex with `codex cloud` refreshes through it; one without
+# it (0.175.0+) only has its login checked, and a failed check stops the run.
+rm -f "$test_root/requests/codex-calls"
+run_sync "$test_root/cloud-present.out" --dry-run || fail 'sync failed with codex cloud present'
+grep -qxF 'cloud list --limit 1' "$test_root/requests/codex-calls" || fail 'codex cloud list was not used when present'
+rm -f "$test_root/requests/codex-calls"
+FAKE_CODEX_NO_CLOUD=1 run_sync "$test_root/cloud-removed.out" --dry-run || fail 'sync failed on a Codex without codex cloud'
+! grep -qxF 'cloud list --limit 1' "$test_root/requests/codex-calls" || fail 'codex cloud list was called after it was removed'
+grep -qxF 'login status' "$test_root/requests/codex-calls" || fail 'login status was not checked without codex cloud'
+if FAKE_CODEX_NO_CLOUD=1 FAKE_CODEX_LOGIN_FAIL=1 run_sync "$test_root/login-fail.out" --dry-run; then
+    fail 'sync continued after a failed login status check'
+fi
+grep -qxF 'Codex login status check failed' "$test_root/login-fail.out" || fail 'login status failure was not reported'
 
 run_sync "$test_root/create.out"
 expected_script=$(jq -er 'select(.repos == ["repo-1"]) | .setup' "$test_root/requests/create.jsonl")
