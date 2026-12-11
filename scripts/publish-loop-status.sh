@@ -18,9 +18,19 @@
 # the scheduled run executes the reviewed main version and never a feature
 # branch of a local checkout.
 #
-# The collector exports meter-latest.json (the account's usage meters) on every
-# run. When that file is more than 15 minutes old the collector is not running,
-# nobody reads the card, and the run exits 0 at once without collecting.
+# The collector tells this job it is running by two files in LOOP_STATUS_EXPORT_DIR:
+# collector-run.json, written on EVERY run ({"schema": 1, "ran_at": <UTC time>};
+# ai-usage-dashboard docs/ports/collector-run.md), and meter-latest.json (the
+# account's usage meters), written only on a run that got a reading. The newest
+# sign of life counts: ran_at from the content of collector-run.json, and the
+# modification time of meter-latest.json (a collector that predates the run record
+# writes only that one). When even the newest is more than 15 minutes old, or both
+# are missing, the collector is not running, nobody reads the card, and the run
+# exits 0 at once without collecting. meter-latest.json alone is not enough: while
+# the usage endpoint holds the collector off for hours, the collector runs every
+# 5 minutes and that file stands still (2026-12-10: 126 of 515 runs were skipped
+# while it ran). The collection still runs then, on a meter reading the status
+# document marks as too old to trust.
 #
 # The output is written to a temporary file in the output file's own folder and
 # renamed over it, so a reader never sees a half-written file, and only after
@@ -73,7 +83,7 @@ PATH="$PATH:$HOME/.local/bin"
 # Never wait on a credential prompt: the task runs with no one to answer it.
 export GIT_TERMINAL_PROMPT=0
 
-readonly meter_max_age=900
+readonly collector_max_age=900
 readonly refresh_every=900
 readonly refresh_timeout=45
 readonly collect_timeout=115
@@ -116,6 +126,7 @@ if ((${#missing[@]})); then
 fi
 work_dir=$LOOP_STATUS_WORK_DIR
 meter_latest=${LOOP_STATUS_EXPORT_DIR%/}/meter-latest.json
+collector_run=${LOOP_STATUS_EXPORT_DIR%/}/collector-run.json
 output=$LOOP_STATUS_OUTPUT
 meter_history=$LOOP_STATUS_METER_HISTORY
 url=$SKILLS_EVALS_URL
@@ -127,13 +138,52 @@ for dependency in git flock python3 mktemp timeout; do
     fi
 done
 
-# Skip at once when the collector is not exporting: nobody reads the card.
-if ! meter_time=$(wsl_automation_file_mtime "$meter_latest"); then
-    finish 'loop status: skipped: meter-latest.json is missing, so the collector is not running' 0
+# Print the epoch seconds of ran_at in the collector's run record ($1), or fail when
+# the file is missing, unreadable or not a schema 1 record.
+collector_run_epoch() {
+    python3 -c '
+import calendar
+import json
+import re
+import sys
+import time
+
+try:
+    with open(sys.argv[1], "rb") as handle:
+        document = json.loads(handle.read(4096).decode("utf-8"))
+    ran_at = document["ran_at"]
+    schema = document["schema"]
+    if type(schema) is not int or schema != 1:
+        sys.exit(1)
+    if not isinstance(ran_at, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", ran_at):
+        sys.exit(1)
+    print(calendar.timegm(time.strptime(ran_at, "%Y-%m-%dT%H:%M:%SZ")))
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)
+' "$1"
+}
+
+# Skip at once when the collector is not running: nobody reads the card. The newest
+# of two signs counts, so a hold on the collector's usage reading (which freezes
+# meter-latest.json) does not read as a stopped collector.
+meter_time=$(wsl_automation_file_mtime "$meter_latest" 2>/dev/null) || meter_time=''
+run_time=$(collector_run_epoch "$collector_run" 2>/dev/null) || run_time=''
+# A record dated more than the allowed age ahead of this clock is no evidence.
+if [[ -n $run_time ]] && ((run_time > now + collector_max_age)); then
+    run_time=''
 fi
-meter_age=$((now - meter_time))
-if ((meter_age > meter_max_age)); then
-    finish "loop status: skipped: meter-latest.json is $((meter_age / 60)) minutes old, so the collector is not running" 0
+if [[ -z $meter_time && -z $run_time ]]; then
+    finish 'loop status: skipped: neither collector-run.json nor meter-latest.json exists, so the collector is not running' 0
+fi
+alive_time=$meter_time
+alive_file=meter-latest.json
+if [[ -n $run_time ]] && { [[ -z $alive_time ]] || ((run_time > alive_time)); }; then
+    alive_time=$run_time
+    alive_file='collector-run.json'
+fi
+alive_age=$((now - alive_time))
+if ((alive_age > collector_max_age)); then
+    finish "loop status: skipped: $alive_file is $((alive_age / 60)) minutes old, so the collector is not running" 0
 fi
 
 # One run at a time. A held lock means the previous run is still going: say so
