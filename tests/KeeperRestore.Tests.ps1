@@ -932,9 +932,9 @@ Describe 'Start-ClaudeSessionResume' {
                 $out = & bash -c "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; HOME='$bashHome'; set -x; $trust" bash $Cwd 2>&1
                 if ($IsWindows) {
                     # TEMPORARY diagnostics for the Windows runner; removed before merge.
-                    [Console]::WriteLine("DIAG bash=$((Get-Command bash).Source) home1=$home1 bashHome=$bashHome")
-                    [Console]::WriteLine("DIAG jq=" + ((& bash -c 'command -v jq; jq --version; echo "$1"' bash $Cwd 2>&1) -join ' | '))
-                    [Console]::WriteLine("DIAG out=" + ($out -join ' | '))
+                    Write-Warning ("DIAG bash=$((Get-Command bash).Source) home1=$home1 bashHome=$bashHome")
+                    Write-Warning ("DIAG jq=" + ((& bash -c 'command -v jq; jq --version; echo "$1"' bash $Cwd 2>&1) -join ' | '))
+                    Write-Warning ("DIAG out=" + ($out -join ' | '))
                 }
                 $path = Join-Path $home1 '.claude.json'
                 if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
