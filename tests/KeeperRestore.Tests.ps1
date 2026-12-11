@@ -919,7 +919,6 @@ Describe 'Start-ClaudeSessionResume' {
                 $home1 = Join-Path $TestDrive ("home-" + [guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory -Path $home1 | Out-Null
                 if ($Config) { Set-Content -LiteralPath (Join-Path $home1 '.claude.json') -Value $Config -NoNewline }
-                $captured = $null
                 InModuleScope WslAutomation -Parameters @{ C = $Cwd } {
                     Start-ClaudeSessionResume -DistroName 'Ubuntu' -SessionId 'c2165965-516f-5d82-ad4d-afa62ee6a8ed' -Cwd $C | Out-Null
                 }
