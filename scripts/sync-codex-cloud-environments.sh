@@ -193,7 +193,11 @@ trap 'rm -rf -- "$temporary_dir"' EXIT
 # is known to refresh the login without running a Cloud task, so on a Codex
 # without it we only check that a login exists (`codex login status`); an expired
 # token then fails at the first request, not here.
-if codex cloud --help >/dev/null 2>&1; then
+# Probe the top-level command list, not `codex cloud --help`: Codex takes an
+# optional positional prompt, so on a Codex without the subcommand that call
+# can print the top-level help and exit 0.
+codex_help=$(codex --help 2>/dev/null || true)
+if grep -Eq '^[[:space:]]+cloud([[:space:]]|$)' <<<"$codex_help"; then
     if ! codex cloud list --limit 1 >/dev/null 2>&1; then
         printf '%s\n' 'Codex login refresh failed' >&2
         exit 1

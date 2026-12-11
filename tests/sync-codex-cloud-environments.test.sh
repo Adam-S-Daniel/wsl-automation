@@ -18,7 +18,15 @@ make_fakes() {
 #!/usr/bin/env bash
 # FAKE_CODEX_NO_CLOUD=1 models Codex 0.175.0+, which removed `codex cloud`.
 [[ -z ${FAKE_REQUEST_DIR:-} ]] || printf '%s\n' "$*" >>"$FAKE_REQUEST_DIR/codex-calls"
+# Without the subcommand, Codex reads `cloud` as the prompt, so
+# `codex cloud --help` prints the top-level help and exits 0.
+if [[ ${FAKE_CODEX_NO_CLOUD:-0} == 1 && ${1:-} == cloud && ${2:-} == --help ]]; then exit 0; fi
 if [[ ${FAKE_CODEX_NO_CLOUD:-0} == 1 && ${1:-} == cloud ]]; then exit 2; fi
+if [[ ${1:-} == --help ]]; then
+    printf '%s\n' 'Usage: codex [OPTIONS] [PROMPT]' '' 'Commands:' '  exec   Run Codex non-interactively' '  login  Manage login'
+    [[ ${FAKE_CODEX_NO_CLOUD:-0} == 1 ]] || printf '%s\n' '  cloud  Browse tasks from Codex Cloud'
+    exit 0
+fi
 if [[ ${FAKE_CODEX_LOGIN_FAIL:-0} == 1 && ${1:-} == login ]]; then exit 1; fi
 exit 0
 EOF
