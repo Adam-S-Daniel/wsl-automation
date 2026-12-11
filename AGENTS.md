@@ -224,6 +224,12 @@ idle, history intact. `Invoke-ClaudeSessionKeeper` automates exactly that:
   positional arguments (`bash -c 'cd -- "$1" && exec claude --bg --resume "$2"'
   bash <cwd> <id>`), never spliced into the command, and an id that is not a
   UUID is skipped.
+- **Trust precondition (Claude Code 2.1.341+).** A background session asks for
+  folder trust, which would leave a restore waiting. The same bash call first sets
+  `projects["<cwd>"].hasTrustDialogAccepted` to true in `~/.claude.json` for that exact
+  cwd, only when the file already has an entry for it (never creating one), and the
+  resume runs either way. The `projects` format is internal and undocumented; how an
+  untrusted restore shows in `claude agents --json` is not measured.
 - **The `restorePending` mark is load-bearing - don't remove it.** In the
   backup case the distro is still stopped on the dead run, so the live list
   can't be read and nothing is resumed. The next run then finds the new

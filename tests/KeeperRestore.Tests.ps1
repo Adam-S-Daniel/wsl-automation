@@ -878,7 +878,7 @@ Describe 'Start-ClaudeSessionResume' {
         $result.ExitCode | Should -Be 0
         Should -Invoke -ModuleName WslAutomation Invoke-WslExe -Times 1 -Exactly -ParameterFilter {
             $Arguments.Count -eq 10 -and
-            ($Arguments[0..6] -join '|') -eq '-d|Ubuntu|--exec|bash|-l|-c|cd -- "$1" && exec claude --bg --resume "$2"' -and
+            ($Arguments[0..5] -join '|') -eq '-d|Ubuntu|--exec|bash|-l|-c' -and $Arguments[6].EndsWith('cd -- "$1" && exec claude --bg --resume "$2"') -and
             $Arguments[7] -eq 'bash' -and
             $Arguments[8] -eq '/home/u/my repo; rm -rf ~' -and
             $Arguments[9] -eq 'c2165965-516f-5d82-ad4d-afa62ee6a8ed'
@@ -893,7 +893,7 @@ Describe 'Start-ClaudeSessionResume' {
 
         Should -Invoke -ModuleName WslAutomation Invoke-WslExe -Times 1 -Exactly -ParameterFilter {
             $Arguments.Count -eq 11 -and
-            ($Arguments[0..6] -join '|') -eq '-d|Ubuntu|--exec|bash|-l|-c|cd -- "$1" && exec claude --bg --resume "$2" "$3"' -and
+            ($Arguments[0..5] -join '|') -eq '-d|Ubuntu|--exec|bash|-l|-c' -and $Arguments[6].EndsWith('cd -- "$1" && exec claude --bg --resume "$2" "$3"') -and
             $Arguments[7] -eq 'bash' -and
             $Arguments[8] -eq '/home/u/repo' -and
             $Arguments[9] -eq 'c2165965-516f-5d82-ad4d-afa62ee6a8ed' -and
@@ -907,7 +907,50 @@ Describe 'Start-ClaudeSessionResume' {
         } | Out-Null
 
         Should -Invoke -ModuleName WslAutomation Invoke-WslExe -Times 1 -Exactly -ParameterFilter {
-            $Arguments.Count -eq 10 -and $Arguments[6] -eq 'cd -- "$1" && exec claude --bg --resume "$2"'
+            $Arguments.Count -eq 10 -and $Arguments[6].EndsWith('cd -- "$1" && exec claude --bg --resume "$2"')
+        }
+    }
+
+    Context 'folder trust before the resume (Claude Code 2.1.341+)' {
+        BeforeAll {
+            # Runs the real bash step against a throwaway HOME; never the real ~/.claude.json.
+            function script:Invoke-TrustStep {
+                param([string]$Config, [string]$Cwd)
+                $home1 = Join-Path $TestDrive ("home-" + [guid]::NewGuid().ToString('N'))
+                New-Item -ItemType Directory -Path $home1 | Out-Null
+                if ($Config) { Set-Content -LiteralPath (Join-Path $home1 '.claude.json') -Value $Config -NoNewline }
+                $captured = $null
+                InModuleScope WslAutomation -Parameters @{ C = $Cwd } {
+                    Start-ClaudeSessionResume -DistroName 'Ubuntu' -SessionId 'c2165965-516f-5d82-ad4d-afa62ee6a8ed' -Cwd $C | Out-Null
+                }
+                $mockCalls = $script:LastWslArgs
+                # Everything before the final exec: stop at "cd --" so claude is never run.
+                $trust = $mockCalls[6].Substring(0, $mockCalls[6].IndexOf('cd -- "$1"'))
+                & bash -c "HOME='$home1'; $trust" bash $Cwd 2>&1 | Out-Null
+                $path = Join-Path $home1 '.claude.json'
+                if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
+            }
+        }
+        BeforeEach {
+            Mock -ModuleName WslAutomation Invoke-WslExe { $script:LastWslArgs = $Arguments; [pscustomobject]@{ ExitCode = 0; Output = @() } }
+        }
+
+        It 'trusts an existing entry for exactly the restored cwd and keeps other entries' {
+            $cfg = '{"x":1,"projects":{"/home/u/repo":{"hasTrustDialogAccepted":false,"k":2},"/home/u/other":{"hasTrustDialogAccepted":false}}}'
+            $r = Invoke-TrustStep -Config $cfg -Cwd '/home/u/repo'
+            $r.projects['/home/u/repo'].hasTrustDialogAccepted | Should -BeTrue
+            $r.projects['/home/u/repo'].k | Should -Be 2
+            $r.projects['/home/u/other'].hasTrustDialogAccepted | Should -BeFalse
+            $r.x | Should -Be 1
+        }
+
+        It 'never creates an entry for a cwd the file does not know' {
+            $r = Invoke-TrustStep -Config '{"projects":{"/home/u/other":{}}}' -Cwd '/home/u/repo'
+            $r.projects.ContainsKey('/home/u/repo') | Should -BeFalse
+        }
+
+        It 'does nothing when there is no ~/.claude.json' {
+            Invoke-TrustStep -Config '' -Cwd '/home/u/repo' | Should -BeNullOrEmpty
         }
     }
 
