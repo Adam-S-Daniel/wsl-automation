@@ -16,7 +16,9 @@ function Start-ClaudeSessionResume {
         '--exec' so the script, '$0' ('bash'), the cwd, the session id and the prompt arrive
         as separate, verbatim arguments. A cwd or prompt containing spaces or shell
         metacharacters therefore cannot change what runs. A login shell ('bash -l') is needed because claude
-        lives in ~/.local/bin. If the cwd no longer exists the 'cd' fails, claude never runs,
+        lives in ~/.local/bin. Before the resume the script sets projects["<cwd>"].hasTrustDialogAccepted
+        to true in ~/.claude.json, only for this exact cwd and only when the file already has an entry
+        for it (Claude Code 2.1.341+ asks for folder trust in background sessions). If the cwd no longer exists the 'cd' fails, claude never runs,
         and the non-zero exit is reported to the caller.
 
         SessionId must be a UUID (the full 'sessionId' from 'claude agents --json', not the
@@ -59,17 +61,27 @@ function Start-ClaudeSessionResume {
         return $null
     }
 
+    # Claude Code 2.1.341+ asks for folder trust in a background session. Before the resume, mark
+    # the exact cwd trusted in ~/.claude.json, but only when that file already has an entry for
+    # it (a folder a session ran in before); never create an entry. Best-effort: any failure
+    # leaves the file alone and the resume still runs. The cwd is "$1", never spliced in.
+    $trustStep = '[ -f "$HOME/.claude.json" ] && command -v jq >/dev/null 2>&1 && ' +
+        'jq -e --arg p "$1" ''(.projects // {})[$p] | type == "object" and .hasTrustDialogAccepted != true'' "$HOME/.claude.json" >/dev/null 2>&1 && ' +
+        '{ t=$(mktemp "$HOME/.claude.json.XXXXXX") && ' +
+        'if jq --arg p "$1" ''.projects[$p].hasTrustDialogAccepted = true'' "$HOME/.claude.json" >"$t" 2>/dev/null && [ -s "$t" ]; ' +
+        'then mv -f "$t" "$HOME/.claude.json"; else rm -f "$t"; fi; }; '
+
     if (-not [string]::IsNullOrEmpty($ContinuePrompt)) {
         return Invoke-WslExe -Arguments @(
             '-d', $DistroName, '--exec', 'bash', '-l', '-c',
-            'cd -- "$1" && exec claude --bg --resume "$2" "$3"',
+            ($trustStep + 'cd -- "$1" && exec claude --bg --resume "$2" "$3"'),
             'bash', $Cwd, $SessionId, $ContinuePrompt
         )
     }
 
     return Invoke-WslExe -Arguments @(
         '-d', $DistroName, '--exec', 'bash', '-l', '-c',
-        'cd -- "$1" && exec claude --bg --resume "$2"',
+        ($trustStep + 'cd -- "$1" && exec claude --bg --resume "$2"'),
         'bash', $Cwd, $SessionId
     )
 }
