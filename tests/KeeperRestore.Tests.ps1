@@ -925,9 +925,11 @@ Describe 'Start-ClaudeSessionResume' {
                 $mockCalls = $script:LastWslArgs
                 # Everything before the final exec: stop at "cd --" so claude is never run.
                 $trust = $mockCalls[6].Substring(0, $mockCalls[6].IndexOf('cd -- "$1"'))
-                # On the Windows runner bash is Git Bash, which needs a POSIX form of the path.
+                # On the Windows runner bash is Git Bash: it needs a POSIX form of HOME, and its
+                # MSYS layer would rewrite the /home/... cwd into a Windows path before jq.exe
+                # sees it, so turn that conversion off. In WSL neither applies.
                 $bashHome = if ($IsWindows) { (& cygpath -u $home1).Trim() } else { $home1 }
-                & bash -c "HOME='$bashHome'; $trust" bash $Cwd 2>&1 | Out-Null
+                & bash -c "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; HOME='$bashHome'; $trust" bash $Cwd 2>&1 | Out-Null
                 $path = Join-Path $home1 '.claude.json'
                 if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
             }
