@@ -929,7 +929,13 @@ Describe 'Start-ClaudeSessionResume' {
                 # MSYS layer would rewrite the /home/... cwd into a Windows path before jq.exe
                 # sees it, so turn that conversion off. In WSL neither applies.
                 $bashHome = if ($IsWindows) { (& cygpath -u $home1).Trim() } else { $home1 }
-                & bash -c "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; HOME='$bashHome'; $trust" bash $Cwd 2>&1 | Out-Null
+                $out = & bash -c "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; HOME='$bashHome'; set -x; $trust" bash $Cwd 2>&1
+                if ($IsWindows) {
+                    # TEMPORARY diagnostics for the Windows runner; removed before merge.
+                    Write-Host "DIAG bash=$((Get-Command bash).Source) home1=$home1 bashHome=$bashHome"
+                    Write-Host ("DIAG jq=" + ((& bash -c 'command -v jq; jq --version; echo "$1"' bash $Cwd 2>&1) -join ' | '))
+                    Write-Host ("DIAG out=" + ($out -join ' | '))
+                }
                 $path = Join-Path $home1 '.claude.json'
                 if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
             }
