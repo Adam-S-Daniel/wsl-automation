@@ -19,13 +19,13 @@ BeforeAll {
         $dir
     }
 
-    # Runs the script in a child pwsh from $Dir; $Prelude runs first in the
+    # Dot-sources the script in a child pwsh from $Dir, as CI does; $Prelude runs first in the
     # same child, to replace Invoke-Pester. Returns the exit code, the output
     # lines and the job-summary text. Only the file name is asserted in an
     # annotation: on Windows the temp directory can be an 8.3 short path.
     function script:Invoke-CiPester([string]$Dir, [string]$Prelude = '') {
         $summary = Join-Path $Dir 'summary.md'
-        $command = "& '$($script:PesterScript)' -Path '$Dir'; exit `$LASTEXITCODE"
+        $command = ". '$($script:PesterScript)' -Path '$Dir'; exit `$LASTEXITCODE"
         if ($Prelude) { $command = "$Prelude`n$command" }
         $previous = $env:GITHUB_STEP_SUMMARY
         $env:GITHUB_STEP_SUMMARY = $summary

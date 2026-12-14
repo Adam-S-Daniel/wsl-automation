@@ -16,6 +16,12 @@ Pester's own Run.Exit would exit before the result could be read, so this
 script decides the exit code itself; it fails in every case Run.Exit did.
 
 tests/CiPester.Tests.ps1 runs this against throwaway test files.
+
+Dot-source it (". ./.github/scripts/ci-pester.ps1 ..."), as both CI steps do,
+so Invoke-Pester runs in the caller's scope rather than in a new script scope.
+Called with "&" or by path, tests/InvokeWslBackup.Tests.ps1 failed one test
+whose Mock -ParameterFilter reads a $script: variable: the mock no longer
+matched (CI run 49343326827).
 #>
 [CmdletBinding()]
 param(
