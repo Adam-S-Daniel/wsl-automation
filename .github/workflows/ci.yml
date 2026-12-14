@@ -130,6 +130,20 @@ jobs:
         run: |
           $PSVersionTable.PSVersion
           ./.github/scripts/ci-pester.ps1 -CiPesterTestPath './tests/AgentWorkspaceTrust.Tests.ps1', './tests/ClaudeStubGitDir.Tests.ps1', './tests/CiWorkflow.Tests.ps1', './tests/CiPester.Tests.ps1'
+      - name: PROBE full suite on Linux (report only, do not merge)
+        if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          pwsh_bin=$(command -v pwsh)
+          cmd=("$pwsh_bin" -NoProfile -NonInteractive -File ./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests)
+          if unshare --user --map-current-user --pid --fork --mount-proc -- true 2>/dev/null; then
+            echo "namespace: unprivileged user+pid"
+            unshare --user --map-current-user --pid --fork --mount-proc -- "${cmd[@]}"
+          else
+            echo "namespace: sudo pid, dropped back to $(id -un)"
+            sudo unshare --pid --fork --mount-proc -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env HOME="$HOME" PATH="$PATH" "${cmd[@]}"
+          fi
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash
