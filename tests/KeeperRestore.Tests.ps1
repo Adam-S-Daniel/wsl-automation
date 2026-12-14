@@ -919,18 +919,14 @@ Describe 'Start-ClaudeSessionResume' {
                 $home1 = Join-Path $TestDrive ("home-" + [guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory -Path $home1 | Out-Null
                 if ($Config) { Set-Content -LiteralPath (Join-Path $home1 '.claude.json') -Value $Config -NoNewline }
+                $captured = $null
                 InModuleScope WslAutomation -Parameters @{ C = $Cwd } {
                     Start-ClaudeSessionResume -DistroName 'Ubuntu' -SessionId 'c2165965-516f-5d82-ad4d-afa62ee6a8ed' -Cwd $C | Out-Null
                 }
                 $mockCalls = $script:LastWslArgs
                 # Everything before the final exec: stop at "cd --" so claude is never run.
                 $trust = $mockCalls[6].Substring(0, $mockCalls[6].IndexOf('cd -- "$1"'))
-                # On the Windows runner bash is Git Bash: it needs a POSIX form of HOME, and its
-                # MSYS layer rewrites path-like arguments before the native jq.exe sees them. HOME's
-                # path must be rewritten, the /home/... cwd must not, so exclude only that prefix.
-                # In WSL neither applies.
-                $bashHome = if ($IsWindows) { (& cygpath -u $home1).Trim() } else { $home1 }
-                & bash -c "export MSYS2_ARG_CONV_EXCL='/home/'; HOME='$bashHome'; $trust" bash $Cwd 2>&1 | Out-Null
+                & bash -c "HOME='$home1'; $trust" bash $Cwd 2>&1 | Out-Null
                 $path = Join-Path $home1 '.claude.json'
                 if (Test-Path $path) { Get-Content -Raw $path | ConvertFrom-Json -AsHashtable } else { $null }
             }
