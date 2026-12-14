@@ -89,7 +89,25 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
             $step = $steps[$i]
             # The lockfile check decides for itself whether to verify.
             if ($_ -eq 'shell' -and $step.name -eq 'Verify action lockfile') { continue }
-            $step.if | Should -BeExactly "steps.salient.outputs.run == 'true'" -Because "step $i of job $_ must be gated on the salient step"
+            $expected = "steps.salient.outputs.run == 'true'"
+            # The Windows Pester step also runs after a failed PSScriptAnalyzer
+            # step, so a lint finding does not hide the test results. It is
+            # the only step allowed a status function, and it stays gated.
+            if ($_ -eq 'test' -and $step.name -eq 'Pester') {
+                $expected = '${{ !cancelled() && steps.salient.outputs.run == ''true'' }}'
+            }
+            $step.if | Should -BeExactly $expected -Because "step $i of job $_ must be gated on the salient step"
+        }
+    }
+
+    It 'runs PSScriptAnalyzer before Pester in the test job, with no continue-on-error' {
+        $names = @($script:Ci.jobs.test.steps | ForEach-Object { "$($_.name)" })
+        $lint = [array]::IndexOf($names, 'PSScriptAnalyzer')
+        $pester = [array]::IndexOf($names, 'Pester')
+        $lint | Should -BeGreaterThan -1
+        $pester | Should -BeGreaterThan $lint
+        foreach ($step in @($script:Ci.jobs.test.steps)) {
+            $step.Contains('continue-on-error') | Should -BeFalse -Because 'a failed lint or test step must fail the required check'
         }
     }
 
