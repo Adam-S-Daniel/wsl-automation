@@ -419,38 +419,26 @@ cannot use `on.paths` (a skipped check blocks the merge), so all three run on
 every pull request and every push to `main` and skip early instead: each job's
 `salient` step runs `.github/scripts/ci-salient.sh`, which diffs the pull
 request's base and head (or the push's before and after commits) and gates
-every later step on the result, and a final step reports success when nothing
-salient changed.
+every later step; a final step reports success when nothing salient changed.
 
 | Workflow | Trigger | Salient paths |
 |---|---|---|
-| `ci.yml` (all three jobs) | `pull_request`, `push` to `main` | `src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/**`, `.github/scripts/**`, `.gitattributes`, `PSScriptAnalyzerSettings.psd1`, and any `*.sh`, `*.ps1`, `*.psm1` or `*.psd1` wherever it lives |
-| `agent-checks.yml` | `pull_request`, `push` to `main` | none by design: it checks every commit and the pull request text, whatever the paths (synced from `_agent-guidance`; change it there) |
+| `ci.yml` | `pull_request`, `push` to `main` | `src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/**`, `.github/scripts/**`, `.gitattributes`, `PSScriptAnalyzerSettings.psd1`, any `*.sh`, `*.ps1`, `*.psm1`, `*.psd1` |
+| `agent-checks.yml` | same | none by design (it checks commits and the pull request text); synced, change it in `_agent-guidance` |
 
-- **The extension patterns are not redundant.** PSScriptAnalyzer recurses the
-  whole repository and `tests/LineEndings.Tests.ps1` reads every tracked `.sh`
-  (the synced `.claude/hooks/*.sh` too) through `.gitattributes`;
-  `tests/CiWorkflow.Tests.ps1` parses every workflow file.
-- **A push to `main` that touches nothing salient skips**, the same as a pull
-  request does (a fleet sync of `AGENTS.md`, `skills.lock` or `.githooks/**`).
-- **`workflow_dispatch`, and any diff that cannot be read, runs in full**: a
-  missing, malformed or all-zero SHA, a commit missing from the checkout, or
-  a failed `git diff`. `run=false` only ever follows a diff that was read.
-- Change the list in the script, with a case in `tests/ci-salient.test.sh`,
-  and update the table above.
+- The extension patterns are needed: PSScriptAnalyzer and
+  `tests/LineEndings.Tests.ps1` read every tracked script, and
+  `tests/CiWorkflow.Tests.ps1` every workflow file.
+- Any other event, or a diff that cannot be read, runs in full. Change the
+  list in the script, with a case in `tests/ci-salient.test.sh`, and here.
 
 Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
-`tests/CiWorkflow.Tests.ps1` enforces that shape. That file needs
-`powershell-yaml`, so it runs in `test-linux`, and the Windows `test` job
-excludes it. The Windows Pester step runs even after PSScriptAnalyzer fails,
-so one run reports both; the job still fails.
-
-The lint step is `.github/scripts/ci-lint.ps1`
-(`tests/CiLint.Tests.ps1` covers it). It prints one whole line per finding and
-an error annotation on the file and line, so the cause shows on the run page
-and in the pull request diff without opening the log. To lint locally, run
-that script with `pwsh` from the repository root. PowerShell on Linux defines
-fewer aliases, so it can pass there what Windows CI rejects.
+`tests/CiWorkflow.Tests.ps1` enforces that shape. It needs `powershell-yaml`,
+so it runs in `test-linux` and the Windows `test` job excludes it. The lint
+step is `.github/scripts/ci-lint.ps1`, which annotates each finding's file and
+line; Pester runs even after it fails, so one run reports both. Run that
+script with `pwsh` to lint locally, but Linux defines fewer aliases, so it can
+pass there what Windows CI rejects.
 
 **Action pins.** Workflows name actions by release tag, locked to a commit in
 `.github/workflows/actions.lock`
