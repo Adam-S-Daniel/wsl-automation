@@ -9,6 +9,7 @@ permissions:
 jobs:
   shell:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -69,6 +70,7 @@ jobs:
         run: echo "No salient path changed; skipping."
   test:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -107,6 +109,7 @@ jobs:
         run: echo "No salient path changed; skipping."
   test-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -124,8 +127,13 @@ jobs:
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: Install-Module -Name powershell-yaml -RequiredVersion 0.4.12 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
-      - name: Pester (CI workflow shape, CI Pester step, agent workspace trust and stub .git probe, Linux)
+      - name: PSScriptAnalyzer
         if: steps.salient.outputs.run == 'true'
+        shell: pwsh
+        run: ./.github/scripts/ci-lint.ps1
+      - name: Pester (CI workflow shape, CI Pester step, agent workspace trust and stub .git probe, Linux)
+        # Runs after a PSScriptAnalyzer failure too, as in the test job.
+        if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
         shell: pwsh
         run: |
           $PSVersionTable.PSVersion
