@@ -177,6 +177,15 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Install-Module -Name powershell-yaml' }).Count |
             Should -Be 1 -Because 'test-linux installs the module this file needs'
 
+        # Pester passes when a listed file does not exist, so a renamed or
+        # deleted test would silently stop running on Linux.
+        $listed = @([regex]::Matches($linux[0].run, "'(\./tests/[^']+\.Tests\.ps1)'") | ForEach-Object { $_.Groups[1].Value })
+        $listed.Count | Should -BeGreaterThan 0
+        foreach ($path in $listed) {
+            Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' $path) -PathType Leaf |
+                Should -BeTrue -Because "test-linux lists $path, which must exist"
+        }
+
         $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'Invoke-Pester' })
         $windows.Count | Should -Be 1
         $windows[0].run | Should -Match ([regex]::Escape("`$cfg.Run.ExcludePath = '*CiWorkflow.Tests.ps1'")) -Because 'the Windows job has no powershell-yaml'
