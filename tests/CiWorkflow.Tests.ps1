@@ -93,6 +93,24 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         }
     }
 
+    It 'runs this file in test-linux and excludes it from the Windows test job' {
+        # This file needs powershell-yaml, which only test-linux installs. The
+        # Windows job excludes it by wildcard (Pester matches ExcludePath
+        # against the full path), so the two lines must move together or the
+        # file runs nowhere.
+        $linux = @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Invoke-Pester' })
+        $linux.Count | Should -Be 1
+        $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiWorkflow.Tests.ps1'")) -Because 'test-linux must run this file'
+        @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Install-Module -Name powershell-yaml' }).Count |
+            Should -Be 1 -Because 'test-linux installs the module this file needs'
+
+        $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'Invoke-Pester' })
+        $windows.Count | Should -Be 1
+        $windows[0].run | Should -Match ([regex]::Escape("`$cfg.Run.ExcludePath = '*CiWorkflow.Tests.ps1'")) -Because 'the Windows job has no powershell-yaml'
+        @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'powershell-yaml' -and "$($_.run)" -match 'Install-Module' }).Count |
+            Should -Be 0 -Because 'the Windows job no longer installs powershell-yaml'
+    }
+
     It 'runs the shared lockfile check exactly once in the shell job, ungated' {
         $verify = @($script:Ci.jobs.shell.steps | Where-Object { $_.name -eq 'Verify action lockfile' })
         $verify.Count | Should -Be 1
