@@ -100,6 +100,30 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         }
     }
 
+    It 'decides salience with the shared gate script in job <_>, for pull_request and push' -ForEach @('shell', 'test', 'test-linux') {
+        # One tested script (tests/ci-salient.test.sh), not three inline
+        # copies. On a push the pull_request fields are empty, so the
+        # expressions fall back to the push's before and after commits.
+        $step = @($script:Ci.jobs[$_].steps | Where-Object { $_.id -eq 'salient' })[0]
+        $step.run | Should -BeExactly 'bash .github/scripts/ci-salient.sh'
+        $step.shell | Should -BeExactly 'bash'
+        $step.Contains('if') | Should -BeFalse -Because 'the gate itself always runs'
+        $step.env.EVENT_NAME | Should -BeExactly '${{ github.event_name }}'
+        $step.env.BASE_SHA | Should -BeExactly '${{ github.event.pull_request.base.sha || github.event.before }}'
+        $step.env.HEAD_SHA | Should -BeExactly '${{ github.event.pull_request.head.sha || github.sha }}'
+    }
+
+    It 'lints and tests the gate script in the shell job' {
+        Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' '.github' 'scripts' 'ci-salient.sh') | Should -BeTrue
+        $steps = @($script:Ci.jobs.shell.steps)
+        $shellcheck = @($steps | Where-Object { $_.name -eq 'ShellCheck' })
+        $shellcheck.Count | Should -Be 1
+        $linted = -split $shellcheck[0].run
+        $linted | Should -Contain '.github/scripts/ci-salient.sh'
+        $linted | Should -Contain 'tests/ci-salient.test.sh'
+        @($steps | Where-Object { $_.run -eq 'bash tests/ci-salient.test.sh' }).Count | Should -Be 1
+    }
+
     It 'runs PSScriptAnalyzer before Pester in the test job, with no continue-on-error' {
         $names = @($script:Ci.jobs.test.steps | ForEach-Object { "$($_.name)" })
         $lint = [array]::IndexOf($names, 'PSScriptAnalyzer')

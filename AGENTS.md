@@ -416,13 +416,28 @@ Do not restart WSL to cure it: that restarts the deletion.
 and `test-linux` (ubuntu). repo-settings' `fleet.yml` requires all three, plus
 `agent-checks`. A required check
 cannot use `on.paths` (a skipped check blocks the merge), so all three run on
-every pull request and skip early instead: each job's `salient` step diffs the
-pull request's base and head and gates every later step on it, and a final
-step reports success when nothing salient changed. The salient paths are
-`src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/ci.yml`,
-`.github/workflows/actions.lock` and `PSScriptAnalyzerSettings.psd1`. On any
-other event, or when the changed files cannot be determined, the job runs in
-full.
+every pull request and every push to `main` and skip early instead: each job's
+`salient` step runs `.github/scripts/ci-salient.sh`, which diffs the pull
+request's base and head (or the push's before and after commits) and gates
+every later step on the result, and a final step reports success when nothing
+salient changed.
+
+| Workflow | Trigger | Salient paths |
+|---|---|---|
+| `ci.yml` (all three jobs) | `pull_request`, `push` to `main` | `src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/**`, `.github/scripts/**`, `.gitattributes`, `PSScriptAnalyzerSettings.psd1`, and any `*.sh`, `*.ps1`, `*.psm1` or `*.psd1` wherever it lives |
+| `agent-checks.yml` | `pull_request`, `push` to `main` | none by design: it checks every commit and the pull request text, whatever the paths (synced from `_agent-guidance`; change it there) |
+
+- **The extension patterns are not redundant.** PSScriptAnalyzer recurses the
+  whole repository and `tests/LineEndings.Tests.ps1` reads every tracked `.sh`
+  (the synced `.claude/hooks/*.sh` too) through `.gitattributes`;
+  `tests/CiWorkflow.Tests.ps1` parses every workflow file.
+- **A push to `main` that touches nothing salient skips**, the same as a pull
+  request does (a fleet sync of `AGENTS.md`, `skills.lock` or `.githooks/**`).
+- **`workflow_dispatch`, and any diff that cannot be read, runs in full**: a
+  missing, malformed or all-zero SHA, a commit missing from the checkout, or
+  a failed `git diff`. `run=false` only ever follows a diff that was read.
+- Change the list in the script, with a case in `tests/ci-salient.test.sh`,
+  and update the table above.
 
 Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
 `tests/CiWorkflow.Tests.ps1` enforces that shape. That file needs

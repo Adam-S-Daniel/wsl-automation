@@ -19,43 +19,17 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          decide() {
-            echo "run=$1" >>"$GITHUB_OUTPUT"
-            echo "salient: run=$1 ($2)"
-            exit 0
-          }
-          if [[ "${EVENT_NAME:-}" != "pull_request" ]]; then
-            decide true "event is not pull_request"
-          fi
-          sha_re='^[0-9a-f]{40}$'
-          if ! [[ "${BASE_SHA:-}" =~ $sha_re && "${HEAD_SHA:-}" =~ $sha_re ]]; then
-            decide true "base or head SHA is missing or malformed"
-          fi
-          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
-            decide true "base or head commit is not available locally"
-          fi
-          changed=$(mktemp)
-          trap 'rm -f "$changed"' EXIT
-          if ! git diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" >"$changed"; then
-            decide true "git diff failed"
-          fi
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              src/* | scripts/* | tests/* | config/* | .github/workflows/ci.yml | .github/workflows/actions.lock | PSScriptAnalyzerSettings.psd1)
-                decide true "a salient path changed"
-                ;;
-            esac
-          done <"$changed"
-          decide false "no salient path changed"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/ci-salient.sh
       - name: Verify action lockfile
         uses: Adam-S-Daniel/verify-actions-lock@v1.3.0
       - name: ShellCheck
         if: steps.salient.outputs.run == 'true'
-        run: shellcheck scripts/portable.sh tests/portable-stubs.sh tests/portable.test.sh scripts/update-task-checkout.sh tests/update-task-checkout.test.sh scripts/task-settings.sh tests/task-settings.test.sh scripts/sync-codex-cloud-environments.sh tests/sync-codex-cloud-environments.test.sh scripts/publish-usage-census.sh tests/publish-usage-census.test.sh scripts/run-session-miner.sh tests/run-session-miner.test.sh scripts/run-memory-curation.sh tests/run-memory-curation.test.sh scripts/wsl-restic-backup.sh tests/wsl-restic-backup.test.sh scripts/publish-waiting-feed.sh tests/publish-waiting-feed.test.sh scripts/publish-task-health.sh tests/publish-task-health.test.sh scripts/publish-loop-status.sh tests/publish-loop-status.test.sh
+        run: shellcheck scripts/portable.sh tests/portable-stubs.sh tests/portable.test.sh scripts/update-task-checkout.sh tests/update-task-checkout.test.sh scripts/task-settings.sh tests/task-settings.test.sh scripts/sync-codex-cloud-environments.sh tests/sync-codex-cloud-environments.test.sh scripts/publish-usage-census.sh tests/publish-usage-census.test.sh scripts/run-session-miner.sh tests/run-session-miner.test.sh scripts/run-memory-curation.sh tests/run-memory-curation.test.sh scripts/wsl-restic-backup.sh tests/wsl-restic-backup.test.sh scripts/publish-waiting-feed.sh tests/publish-waiting-feed.test.sh scripts/publish-task-health.sh tests/publish-task-health.test.sh scripts/publish-loop-status.sh tests/publish-loop-status.test.sh .github/scripts/ci-salient.sh tests/ci-salient.test.sh
+      - name: CI salient-path gate behavior test
+        if: steps.salient.outputs.run == 'true'
+        run: bash tests/ci-salient.test.sh
       - name: Codex Cloud environment sync behavior test
         if: steps.salient.outputs.run == 'true'
         run: bash tests/sync-codex-cloud-environments.test.sh
@@ -92,7 +66,7 @@ jobs:
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash
-        run: echo "No salient path changed in this pull request; skipping."
+        run: echo "No salient path changed; skipping."
   test:
     runs-on: windows-latest
     steps:
@@ -105,38 +79,9 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          decide() {
-            echo "run=$1" >>"$GITHUB_OUTPUT"
-            echo "salient: run=$1 ($2)"
-            exit 0
-          }
-          if [[ "${EVENT_NAME:-}" != "pull_request" ]]; then
-            decide true "event is not pull_request"
-          fi
-          sha_re='^[0-9a-f]{40}$'
-          if ! [[ "${BASE_SHA:-}" =~ $sha_re && "${HEAD_SHA:-}" =~ $sha_re ]]; then
-            decide true "base or head SHA is missing or malformed"
-          fi
-          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
-            decide true "base or head commit is not available locally"
-          fi
-          changed=$(mktemp)
-          trap 'rm -f "$changed"' EXIT
-          if ! git diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" >"$changed"; then
-            decide true "git diff failed"
-          fi
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              src/* | scripts/* | tests/* | config/* | .github/workflows/ci.yml | .github/workflows/actions.lock | PSScriptAnalyzerSettings.psd1)
-                decide true "a salient path changed"
-                ;;
-            esac
-          done <"$changed"
-          decide false "no salient path changed"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/ci-salient.sh
       - name: Show tool versions
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
@@ -167,7 +112,7 @@ jobs:
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash
-        run: echo "No salient path changed in this pull request; skipping."
+        run: echo "No salient path changed; skipping."
   test-linux:
     runs-on: ubuntu-latest
     steps:
@@ -180,38 +125,9 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          decide() {
-            echo "run=$1" >>"$GITHUB_OUTPUT"
-            echo "salient: run=$1 ($2)"
-            exit 0
-          }
-          if [[ "${EVENT_NAME:-}" != "pull_request" ]]; then
-            decide true "event is not pull_request"
-          fi
-          sha_re='^[0-9a-f]{40}$'
-          if ! [[ "${BASE_SHA:-}" =~ $sha_re && "${HEAD_SHA:-}" =~ $sha_re ]]; then
-            decide true "base or head SHA is missing or malformed"
-          fi
-          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
-            decide true "base or head commit is not available locally"
-          fi
-          changed=$(mktemp)
-          trap 'rm -f "$changed"' EXIT
-          if ! git diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" >"$changed"; then
-            decide true "git diff failed"
-          fi
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              src/* | scripts/* | tests/* | config/* | .github/workflows/ci.yml | .github/workflows/actions.lock | PSScriptAnalyzerSettings.psd1)
-                decide true "a salient path changed"
-                ;;
-            esac
-          done <"$changed"
-          decide false "no salient path changed"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/ci-salient.sh
       - name: Install powershell-yaml
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
@@ -230,4 +146,4 @@ jobs:
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash
-        run: echo "No salient path changed in this pull request; skipping."
+        run: echo "No salient path changed; skipping."
