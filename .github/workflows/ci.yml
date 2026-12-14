@@ -131,13 +131,14 @@ jobs:
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: ./.github/scripts/ci-lint.ps1
-      - name: Pester (CI workflow shape, CI Pester step, agent workspace trust and stub .git probe, Linux)
+      - name: Pester (whole suite, Linux, in a PID namespace)
         # Runs after a PSScriptAnalyzer failure too, as in the test job.
         if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
-        shell: pwsh
-        run: |
-          $PSVersionTable.PSVersion
-          ./.github/scripts/ci-pester.ps1 -CiPesterTestPath './tests/AgentWorkspaceTrust.Tests.ps1', './tests/ClaudeStubGitDir.Tests.ps1', './tests/CiWorkflow.Tests.ps1', './tests/CiPester.Tests.ps1'
+        # Some suites signal processes, so they run in their own PID namespace.
+        # Unprivileged user namespaces are not available on this runner, so sudo
+        # creates the namespace and setpriv drops back to the runner user.
+        shell: bash
+        run: sudo -E unshare --pid --fork --mount-proc -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env HOME="$HOME" "$(command -v pwsh)" -NoProfile -NonInteractive -File ./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash

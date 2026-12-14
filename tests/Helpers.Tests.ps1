@@ -464,6 +464,14 @@ Describe 'Invoke-WslExe' {
     BeforeAll {
         Import-Module (Join-Path $PSScriptRoot '..' 'src' 'WslAutomation') -Force
 
+        # Pester can only mock a command that exists. Off Windows there is no wsl.exe, so
+        # define a stand-in that the mocks below replace; it throws if anything ever reaches it.
+        $script:definedWslStub = $false
+        if (-not (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) {
+            Set-Item -Path 'Function:\global:wsl.exe' -Value { throw 'test stub: there is no wsl.exe on this OS' }
+            $script:definedWslStub = $true
+        }
+
         function ConvertTo-Utf16AsUtf8Artifact {
             <#
             Simulates the real artifact of decoding a UTF-16LE byte stream as UTF-8: every
@@ -474,6 +482,10 @@ Describe 'Invoke-WslExe' {
             param([Parameter(Mandatory)][string]$Text)
             -join ($Text.ToCharArray() | ForEach-Object { "$_`0" })
         }
+    }
+
+    AfterAll {
+        if ($script:definedWslStub) { Remove-Item -LiteralPath 'Function:\wsl.exe' -ErrorAction SilentlyContinue }
     }
 
     It 'strips interleaved NULs from simulated wsl.exe management output' {
