@@ -193,6 +193,33 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
             Should -Be 0 -Because 'the Windows job no longer installs powershell-yaml'
     }
 
+    It 'pins every module install in a pwsh step to an exact version' {
+        # Nothing updates a PowerShell Gallery pin (Dependabot has no such
+        # ecosystem), so an install without a version would float to whatever
+        # is newest on the day of the run.
+        $installs = 0
+        foreach ($id in $script:Ci.jobs.Keys) {
+            foreach ($step in @($script:Ci.jobs[$id].steps)) {
+                if (-not $step.Contains('run') -or "$($step.shell)" -ne 'pwsh') { continue }
+                $ast = [System.Management.Automation.Language.Parser]::ParseInput([string]$step.run, [ref]$null, [ref]$null)
+                $commands = @($ast.FindAll({
+                            param($node)
+                            $node -is [System.Management.Automation.Language.CommandAst] -and
+                            $node.GetCommandName() -in 'Install-Module', 'Install-PSResource'
+                        }, $true))
+                foreach ($command in $commands) {
+                    $installs++
+                    $parameters = @($command.CommandElements |
+                            Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } |
+                            ForEach-Object { $_.ParameterName })
+                    ($parameters -contains 'RequiredVersion' -or $parameters -contains 'Version') |
+                        Should -BeTrue -Because "job $id, step '$($step.name)': $($command.Extent.Text) must name an exact version"
+                }
+            }
+        }
+        $installs | Should -BeGreaterThan 0 -Because 'test-linux installs powershell-yaml; if no step installs a module any more, remove this floor'
+    }
+
     It 'runs the shared lockfile check exactly once in the shell job, ungated' {
         $verify = @($script:Ci.jobs.shell.steps | Where-Object { $_.name -eq 'Verify action lockfile' })
         $verify.Count | Should -Be 1
