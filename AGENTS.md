@@ -282,7 +282,7 @@ ccstatusline sync, both `-MultipleInstances IgnoreNew`) are where it bites
 hardest: one hung instance suppresses every subsequent interval for the whole
 execution-time limit, not just the next one.
 
-**Recognising it:** the run starts on time, the log stops a few seconds in, and
+**Recognizing it:** the run starts on time, the log stops a few seconds in, and
 Task Scheduler Id 329 terminates it at *exactly* `ExecutionTimeLimit` later (2h
 for the backup and the keeper, 5 min for ccstatusline).
 `LastTaskResult=267014` (`0x41306`, `SCHED_S_TASK_TERMINATED`) is the signature
@@ -416,14 +416,29 @@ Do not restart WSL to cure it: that restarts the deletion.
 and `test-linux` (ubuntu). repo-settings' `fleet.yml` requires all three, plus
 `agent-checks`. A required check
 cannot use `on.paths` (a skipped check blocks the merge), so all three run on
-every pull request and skip early instead: each job's `salient` step diffs the
-pull request's base and head and gates every later step on it, and a final
-step reports success when nothing salient changed. The salient paths are
-`src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/ci.yml`,
-`.github/workflows/actions.lock` and `PSScriptAnalyzerSettings.psd1`. On any
-other event, or when the changed files cannot be determined, the job runs in
-full. Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
-`tests/CiWorkflow.Tests.ps1` enforces that shape.
+every pull request and every push to `main` and skip early instead: each job's
+`salient` step runs `.github/scripts/ci-salient.sh`, which diffs the pull
+request's base and head (or the push's before and after commits) and gates
+every later step; a final step reports success when nothing salient changed.
+
+| Workflow | Trigger | Salient paths |
+|---|---|---|
+| `ci.yml` | `pull_request`, `push` to `main` | `src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/**`, `.github/scripts/**`, `.gitattributes`, `PSScriptAnalyzerSettings.psd1`, any `*.sh`, `*.ps1`, `*.psm1`, `*.psd1` |
+| `agent-checks.yml` | same | none by design (it checks commits and the pull request text); synced, change it in `_agent-guidance` |
+
+- The extension patterns are needed: PSScriptAnalyzer and
+  `tests/LineEndings.Tests.ps1` read every tracked script, and
+  `tests/CiWorkflow.Tests.ps1` every workflow file.
+- Any other event, or a diff that cannot be read, runs in full. Change the
+  list in the script, with a case in `tests/ci-salient.test.sh`, and here.
+
+Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
+`tests/CiWorkflow.Tests.ps1` enforces that shape. It needs `powershell-yaml`,
+so it runs in `test-linux` and the Windows `test` job excludes it. The lint
+step is `.github/scripts/ci-lint.ps1`, which annotates each finding's file and
+line; Pester runs even after it fails, so one run reports both. Run that
+script with `pwsh` to lint locally, but Linux defines fewer aliases, so it can
+pass there what Windows CI rejects.
 
 **Action pins.** Workflows name actions by release tag, locked to a commit in
 `.github/workflows/actions.lock`

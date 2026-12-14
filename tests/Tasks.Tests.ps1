@@ -1767,20 +1767,39 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
         $actions = @($script:taskAst.FindAll({ param($node)
             $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'New-ScheduledTaskAction'
         }, $true))
+        $script:actionRecords = @()
         foreach ($action in $actions) {
             $argumentIndex = 0
+            $execute = ''
             for ($i = 0; $i -lt $action.CommandElements.Count; $i++) {
                 $element = $action.CommandElements[$i]
                 if ($element -is [Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'Argument') { $argumentIndex = $i + 1 }
+                if ($element -is [Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'Execute') {
+                    $execute = $action.CommandElements[$i + 1].Extent.Text
+                }
             }
-            $script:actionScripts += @(Get-TaskActionScript -Node $action.CommandElements[$argumentIndex])
+            $found = @(Get-TaskActionScript -Node $action.CommandElements[$argumentIndex])
+            $script:actionScripts += $found
+            $script:actionRecords += [pscustomobject]@{ Text = $action.Extent.Text; Execute = $execute; Scripts = $found }
         }
-        $script:actionCount = $actions.Count
     }
 
-    It 'covers all twelve script actions among fourteen registered task actions' {
-        $script:actionCount | Should -Be 14
-        $script:actionScripts.Count | Should -Be 12
+    It 'resolves every registered task action to exactly one script, except the terminal launchers' {
+        # Checked per action instead of by a hand-kept total, so adding a task
+        # needs no number edited here. An action whose script the discovery
+        # above cannot read fails below by its own text; one it can read fails
+        # the list in the next test until the script is added there.
+        $script:actionRecords.Count | Should -BeGreaterThan 0
+        foreach ($record in $script:actionRecords) {
+            if ($record.Execute -eq '$WtPath') {
+                $record.Scripts.Count | Should -Be 0 -Because "'$($record.Text)' opens a terminal tab and runs no script"
+                continue
+            }
+            $record.Scripts.Count | Should -Be 1 -Because "'$($record.Text)' must resolve to exactly one script; teach Get-TaskActionScript its entry point"
+        }
+    }
+
+    It 'covers every script action the installer registers' {
         @($script:actionScripts | Sort-Object) | Should -Be @(
             'ensure-claude-session.ps1', 'ensure-docker-wsl-integration.ps1', 'log-wsl-memory.ps1', 'publish-task-health.sh', 'publish-usage-census.sh', 'publish-waiting-feed.sh', 'run-memory-curation.sh', 'run-session-miner.sh',
             'sync-ccstatusline-config.ps1', 'sync-claude-settings.ps1', 'sync-codex-cloud-environments.ps1', 'wsl-restic-backup.ps1'
