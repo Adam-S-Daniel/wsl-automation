@@ -227,11 +227,14 @@ Describe 'Invoke-WslResticBackup' {
         It 'copies everything but snapshots, then mirrors snapshots, and nothing else on a daily run' {
             Invoke-WslResticBackup @script:baseParams | Out-Null
 
+            # The source side is a fixed Windows path the code builds as a string; the copy side
+            # comes from Join-Path, so it is built the same way here. Hardcoding '\' on the copy
+            # side failed these two tests off Windows, where Join-Path joins with '/'.
             $copyDir = Join-Path $script:backupDir 'restic'
             $options = '/COPY:DT|/DCOPY:T|/R:2|/W:5|/NP|/NFL|/NDL|/NJH|/NJS'
             $script:robocopyCalls.Count | Should -Be 2
             ($script:robocopyCalls[0] -join '|') | Should -Be "$($script:repoDir)|$copyDir|/E|/XD|$($script:repoDir)\snapshots|$($script:repoDir)\locks|$options"
-            ($script:robocopyCalls[1] -join '|') | Should -Be "$($script:repoDir)\snapshots|$copyDir\snapshots|/MIR|$options"
+            ($script:robocopyCalls[1] -join '|') | Should -Be "$($script:repoDir)\snapshots|$(Join-Path $copyDir 'snapshots')|/MIR|$options"
             @($script:robocopyCalls | Where-Object { $_ -contains '/MIR' -and $_[0] -notlike '*snapshots' }) | Should -HaveCount 0
         }
 
@@ -244,9 +247,9 @@ Describe 'Invoke-WslResticBackup' {
             $copyDir = Join-Path $script:backupDir 'restic'
             $script:robocopyCalls.Count | Should -Be 4
             $script:robocopyCalls[0][2] | Should -Be '/E'
-            ($script:robocopyCalls[1][0..2] -join '|') | Should -Be "$($script:repoDir)\snapshots|$copyDir\snapshots|/MIR"
-            ($script:robocopyCalls[2][0..2] -join '|') | Should -Be "$($script:repoDir)\index|$copyDir\index|/MIR"
-            ($script:robocopyCalls[3][0..2] -join '|') | Should -Be "$($script:repoDir)\data|$copyDir\data|/MIR"
+            ($script:robocopyCalls[1][0..2] -join '|') | Should -Be "$($script:repoDir)\snapshots|$(Join-Path $copyDir 'snapshots')|/MIR"
+            ($script:robocopyCalls[2][0..2] -join '|') | Should -Be "$($script:repoDir)\index|$(Join-Path $copyDir 'index')|/MIR"
+            ($script:robocopyCalls[3][0..2] -join '|') | Should -Be "$($script:repoDir)\data|$(Join-Path $copyDir 'data')|/MIR"
             foreach ($call in $script:robocopyCalls) {
                 ($call[-9..-1] -join '|') | Should -Be '/COPY:DT|/DCOPY:T|/R:2|/W:5|/NP|/NFL|/NDL|/NJH|/NJS'
             }
