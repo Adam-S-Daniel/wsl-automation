@@ -434,8 +434,12 @@ every later step; a final step reports success when nothing salient changed.
 
 Keep the job ids, give each job `timeout-minutes: 15`, and add no `name:`,
 `matrix` or `concurrency:`;
-`tests/CiWorkflow.Tests.ps1` enforces that shape. It needs `powershell-yaml`,
-so it runs in `test-linux` and the Windows `test` job excludes it. Both test
+`tests/CiWorkflow.Tests.ps1` enforces that shape. `test-linux` runs the whole
+Pester suite (Windows-only tests skip there) inside a PID namespace, because
+some suites signal processes; the runner has no unprivileged user namespaces,
+so `sudo unshare` creates it and `setpriv` drops back to the runner user.
+`tests/CiWorkflow.Tests.ps1` needs `powershell-yaml`, which only `test-linux`
+installs, so the Windows `test` job excludes it. Both test
 jobs lint with `.github/scripts/ci-lint.ps1`, which annotates each finding's
 file and line; Pester runs even after it fails, so one run reports both.
 Linux reports about a minute sooner, but Windows stays the authority: Linux

@@ -172,32 +172,30 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' '.github' 'scripts' 'ci-lint.ps1') | Should -BeTrue
     }
 
-    It 'runs this file in test-linux and excludes it from the Windows test job' {
-        # This file needs powershell-yaml, which only test-linux installs. The
-        # Windows job excludes it by wildcard (Pester matches ExcludePath
-        # against the full path), so the two lines must move together or the
-        # file runs nowhere.
+    It 'runs the whole suite in test-linux and excludes this file from the Windows test job' {
+        # test-linux runs every test file (#158, D5), this one included, since only it installs
+        # powershell-yaml. The Windows job excludes this file and CiPester.Tests.ps1 by wildcard
+        # (Pester matches ExcludePath against the full path).
         $linux = @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
         $linux.Count | Should -Be 1
-        $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiWorkflow.Tests.ps1'")) -Because 'test-linux must run this file'
+        $linux[0].run | Should -Match ' -CiPesterTestPath \./tests$' -Because 'test-linux must run the whole suite'
+        $linux[0].run | Should -Not -Match 'CiPesterExcludePath' -Because 'test-linux excludes nothing'
         @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Install-Module -Name powershell-yaml' }).Count |
             Should -Be 1 -Because 'test-linux installs the module this file needs'
-
-        # Pester passes when a listed file does not exist, so a renamed or
-        # deleted test would silently stop running on Linux.
-        $listed = @([regex]::Matches($linux[0].run, "'(\./tests/[^']+\.Tests\.ps1)'") | ForEach-Object { $_.Groups[1].Value })
-        $listed.Count | Should -BeGreaterThan 0
-        foreach ($path in $listed) {
-            Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' $path) -PathType Leaf |
-                Should -BeTrue -Because "test-linux lists $path, which must exist"
-        }
 
         $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
         $windows.Count | Should -Be 1
         $windows[0].run | Should -BeExactly "./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests -CiPesterExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'" -Because 'the Windows job has no powershell-yaml, and CiPester.Tests.ps1 runs on Linux'
-        $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiPester.Tests.ps1'")) -Because 'test-linux must run the CI Pester step tests the Windows job excludes'
         @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'powershell-yaml' -and "$($_.run)" -match 'Install-Module' }).Count |
             Should -Be 0 -Because 'the Windows job no longer installs powershell-yaml'
+    }
+
+    It 'runs the Linux suite in its own PID namespace as the runner user' {
+        # tests/InvokeWslBackup.Tests.ps1 signals processes; a namespace keeps a stray signal
+        # from reaching the runner's own processes.
+        $linux = @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
+        $linux[0].shell | Should -BeExactly 'bash'
+        $linux[0].run | Should -Match '^sudo -E unshare --pid --fork --mount-proc -- setpriv --reuid="\$\(id -u\)" --regid="\$\(id -g\)" --init-groups '
     }
 
     It 'runs Pester through the tested ci-pester.ps1 script in both test jobs' {
@@ -206,8 +204,8 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         foreach ($id in @('test', 'test-linux')) {
             $steps = @($script:Ci.jobs[$id].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
             $steps.Count | Should -Be 1 -Because "job $id runs Pester exactly once"
-            $steps[0].shell | Should -BeExactly 'pwsh'
         }
+        @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })[0].shell | Should -BeExactly 'pwsh'
         foreach ($id in $script:Ci.jobs.Keys) {
             foreach ($step in @($script:Ci.jobs[$id].steps)) {
                 "$($step.run)" | Should -Not -Match 'Invoke-Pester' -Because "job $id, step '$($step.name)' must call ci-pester.ps1, not Invoke-Pester"
