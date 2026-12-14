@@ -76,7 +76,8 @@ if (-not $ciPesterModule) {
 }
 # Import only when that exact module is not loaded yet: a forced re-import would
 # also replace anything a caller has already put in place of Pester's commands.
-if (-not (Get-Module -Name Pester | Where-Object { $_.Path -eq $ciPesterModule.Path })) {
+# Compare ModuleBase: a loaded module's Path names its .psm1, -ListAvailable its .psd1.
+if (-not (Get-Module -Name Pester | Where-Object { $_.ModuleBase -eq $ciPesterModule.ModuleBase })) {
     Import-Module -Name $ciPesterModule.Path -Force
 }
 Write-Output "Pester version loaded: $((Get-Module -Name Pester).Version)"
