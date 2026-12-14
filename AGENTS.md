@@ -422,8 +422,13 @@ step reports success when nothing salient changed. The salient paths are
 `src/**`, `scripts/**`, `tests/**`, `config/**`, `.github/workflows/ci.yml`,
 `.github/workflows/actions.lock` and `PSScriptAnalyzerSettings.psd1`. On any
 other event, or when the changed files cannot be determined, the job runs in
-full. Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
-`tests/CiWorkflow.Tests.ps1` enforces that shape.
+full.
+
+Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
+`tests/CiWorkflow.Tests.ps1` enforces that shape. That file needs
+`powershell-yaml`, so it runs in `test-linux`, and the Windows `test` job
+excludes it. The Windows Pester step runs even after PSScriptAnalyzer fails,
+so one run reports both; the job still fails.
 
 **Action pins.** Workflows name actions by release tag, locked to a commit in
 `.github/workflows/actions.lock`
