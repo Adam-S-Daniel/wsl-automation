@@ -97,15 +97,10 @@ jobs:
         # the lint findings and the test results. The job still fails.
         if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
         shell: pwsh
-        run: |
-          $cfg = New-PesterConfiguration
-          $cfg.Run.Path = './tests'
-          # CiWorkflow.Tests.ps1 needs powershell-yaml; it runs in test-linux.
-          # ExcludePath is a wildcard matched against the full path.
-          $cfg.Run.ExcludePath = '*CiWorkflow.Tests.ps1'
-          $cfg.Run.Exit = $true
-          $cfg.Output.Verbosity = 'Detailed'
-          Invoke-Pester -Configuration $cfg
+        # CiWorkflow.Tests.ps1 needs powershell-yaml and CiPester.Tests.ps1
+        # starts a child pwsh per case; both run in test-linux. ExcludePath
+        # is a wildcard matched against the full path.
+        run: ./.github/scripts/ci-pester.ps1 -Path ./tests -ExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash
@@ -129,17 +124,12 @@ jobs:
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: Install-Module -Name powershell-yaml -RequiredVersion 0.4.12 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
-      - name: Pester (CI workflow shape, agent workspace trust and stub .git probe, Linux)
+      - name: Pester (CI workflow shape, CI Pester step, agent workspace trust and stub .git probe, Linux)
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: |
           $PSVersionTable.PSVersion
-          (Get-Module -ListAvailable Pester | Sort-Object Version -Descending | Select-Object -First 1).Version
-          $cfg = New-PesterConfiguration
-          $cfg.Run.Path = @('./tests/AgentWorkspaceTrust.Tests.ps1', './tests/ClaudeStubGitDir.Tests.ps1', './tests/CiWorkflow.Tests.ps1')
-          $cfg.Run.Exit = $true
-          $cfg.Output.Verbosity = 'Detailed'
-          Invoke-Pester -Configuration $cfg
+          ./.github/scripts/ci-pester.ps1 -Path './tests/AgentWorkspaceTrust.Tests.ps1', './tests/ClaudeStubGitDir.Tests.ps1', './tests/CiWorkflow.Tests.ps1', './tests/CiPester.Tests.ps1'
       - name: Nothing salient changed
         if: steps.salient.outputs.run != 'true'
         shell: bash

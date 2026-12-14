@@ -436,7 +436,12 @@ Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
 `tests/CiWorkflow.Tests.ps1` enforces that shape. It needs `powershell-yaml`,
 so it runs in `test-linux` and the Windows `test` job excludes it. The lint
 step is `.github/scripts/ci-lint.ps1`, which annotates each finding's file and
-line; Pester runs even after it fails, so one run reports both. Run that
+line; Pester runs even after it fails, so one run reports both. Both Pester
+steps run `.github/scripts/ci-pester.ps1`, which writes a one-line result to
+the job summary, annotates each failed test, block and container on its file
+and line, and fails the step on any of them or when Invoke-Pester returns no
+result; `tests/CiPester.Tests.ps1` proves each case and runs in `test-linux`
+only (each case starts a child pwsh). Run that
 script with `pwsh` to lint locally, but Linux defines fewer aliases, so it can
 pass there what Windows CI rejects.
 

@@ -171,7 +171,7 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         # Windows job excludes it by wildcard (Pester matches ExcludePath
         # against the full path), so the two lines must move together or the
         # file runs nowhere.
-        $linux = @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Invoke-Pester' })
+        $linux = @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
         $linux.Count | Should -Be 1
         $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiWorkflow.Tests.ps1'")) -Because 'test-linux must run this file'
         @($script:Ci.jobs['test-linux'].steps | Where-Object { "$($_.run)" -match 'Install-Module -Name powershell-yaml' }).Count |
@@ -186,11 +186,28 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
                 Should -BeTrue -Because "test-linux lists $path, which must exist"
         }
 
-        $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'Invoke-Pester' })
+        $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
         $windows.Count | Should -Be 1
-        $windows[0].run | Should -Match ([regex]::Escape("`$cfg.Run.ExcludePath = '*CiWorkflow.Tests.ps1'")) -Because 'the Windows job has no powershell-yaml'
+        $windows[0].run | Should -BeExactly "./.github/scripts/ci-pester.ps1 -Path ./tests -ExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'" -Because 'the Windows job has no powershell-yaml, and CiPester.Tests.ps1 runs on Linux'
+        $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiPester.Tests.ps1'")) -Because 'test-linux must run the CI Pester step tests the Windows job excludes'
         @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'powershell-yaml' -and "$($_.run)" -match 'Install-Module' }).Count |
             Should -Be 0 -Because 'the Windows job no longer installs powershell-yaml'
+    }
+
+    It 'runs Pester through the tested ci-pester.ps1 script in both test jobs' {
+        # The script decides the exit code from the result (tests/CiPester.Tests.ps1),
+        # so a step that called Invoke-Pester directly would bypass it.
+        foreach ($id in @('test', 'test-linux')) {
+            $steps = @($script:Ci.jobs[$id].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
+            $steps.Count | Should -Be 1 -Because "job $id runs Pester exactly once"
+            $steps[0].shell | Should -BeExactly 'pwsh'
+        }
+        foreach ($id in $script:Ci.jobs.Keys) {
+            foreach ($step in @($script:Ci.jobs[$id].steps)) {
+                "$($step.run)" | Should -Not -Match 'Invoke-Pester' -Because "job $id, step '$($step.name)' must call ci-pester.ps1, not Invoke-Pester"
+            }
+        }
+        Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' '.github' 'scripts' 'ci-pester.ps1') | Should -BeTrue
     }
 
     It 'pins every module install in a pwsh step to an exact version' {
