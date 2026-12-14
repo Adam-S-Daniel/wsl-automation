@@ -59,8 +59,23 @@ function Write-FailureAnnotation {
     Write-Output ('::error {0}::{1}' -f ($properties -join ','), (ConvertTo-WorkflowCommandText -Text $message))
 }
 
-$ciPesterModule = Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1
-Write-Output "Pester version available: $($ciPesterModule.Version)"
+# Pester major-version guard (#158, D4 guard). Pester 6 is a breaking major, so
+# load the newest Pester 5.x the runner image already has, which costs nothing.
+# Only when the image has no 5.x is a fixed 5.x installed. Nothing updates this
+# pin automatically (Dependabot has no PowerShell Gallery ecosystem).
+$ciPesterFallbackVersion = '5.9.0'
+$ciPesterModule = @(Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version.Major -eq 5 } | Sort-Object Version -Descending)[0]
+if (-not $ciPesterModule) {
+    Write-Output "No Pester 5.x on this machine; installing Pester $ciPesterFallbackVersion."
+    Install-Module -Name Pester -RequiredVersion $ciPesterFallbackVersion -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
+    $ciPesterModule = @(Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version.Major -eq 5 } | Sort-Object Version -Descending)[0]
+}
+if (-not $ciPesterModule) {
+    Write-Output '::error title=Pester did not run::No Pester 5.x is available after the install.'
+    exit 1
+}
+Import-Module -Name $ciPesterModule.Path -Force
+Write-Output "Pester version loaded: $((Get-Module -Name Pester).Version)"
 
 $ciPesterConfig = New-PesterConfiguration
 $ciPesterConfig.Run.Path = $CiPesterTestPath

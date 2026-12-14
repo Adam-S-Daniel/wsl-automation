@@ -43,6 +43,9 @@ BeforeAll {
     }
 
     $script:Passing = "Describe 'ok' {`n    It 'passes' { 1 | Should -Be 1 }`n}`n"
+    # The newest Pester 5 on this machine: what the guard should load, and what the
+    # Pester-6-only case copies into place in lieu of a download.
+    $script:Pester5 = @(Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version.Major -eq 5 } | Sort-Object Version -Descending)[0]
 }
 
 Describe 'CI Pester step (.github/scripts/ci-pester.ps1)' {
@@ -97,6 +100,40 @@ Describe 'CI Pester step (.github/scripts/ci-pester.ps1)' {
         $container.Count | Should -Be 1
         $container[0] | Should -MatchExactly '^::error file=[^,]*Broken\.Tests\.ps1,title=Container failed%3A '
         $result.Summary | Should -Match '1 failed container\(s\)'
+    }
+
+    It 'loads the image Pester 5.x without installing anything' {
+        # While the image ships a 5.x, the guard adds no install and no seconds.
+        $dir = New-PesterCase 'image5' @{ 'Ok.Tests.ps1' = $script:Passing }
+        $result = Invoke-CiPester $dir "function global:Install-Module { throw 'guard installed a module although the image has Pester 5' }"
+        $result.ExitCode | Should -Be 0 -Because ($result.Lines -join "`n")
+        $result.Lines | Should -Contain "Pester version loaded: $($script:Pester5.Version)"
+    }
+
+    It 'installs the fixed Pester 5.x and passes when the machine has only Pester 6' {
+        # A fake Pester 6 that fails on import is the only Pester on the module path. The
+        # Install-Module stand-in records its arguments and copies this machine's real Pester 5
+        # into place (a version folder must match its manifest), so no network is used.
+        $modules = Join-Path $TestDrive 'only6'
+        $fake = Join-Path $modules 'Pester' '6.0.0'
+        New-Item -ItemType Directory -Path $fake -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $fake 'Pester.psm1') -Value "throw 'fake Pester 6 must never be imported'" -Encoding ascii
+        Set-Content -LiteralPath (Join-Path $fake 'Pester.psd1') -Value "@{ ModuleVersion = '6.0.0'; RootModule = 'Pester.psm1'; GUID = 'a699dea5-2c73-4616-a270-1f7abb777e71' }" -Encoding ascii
+        $log = Join-Path $TestDrive 'install.log'
+        $prelude = @"
+`$env:PSModulePath = '$modules' + [IO.Path]::PathSeparator + (Join-Path `$PSHOME 'Modules')
+function global:Install-Module {
+    param([string]`$Name, [string]`$RequiredVersion, [string]`$Repository, [string]`$Scope, [switch]`$Force, [switch]`$SkipPublisherCheck)
+    Set-Content -LiteralPath '$log' -Value "`$Name `$RequiredVersion"
+    Copy-Item -LiteralPath '$($script:Pester5.ModuleBase)' -Destination (Join-Path '$modules' 'Pester' '$($script:Pester5.Version)') -Recurse
+}
+"@
+        $dir = New-PesterCase 'only6' @{ 'Ok.Tests.ps1' = $script:Passing }
+        $result = Invoke-CiPester $dir $prelude
+        $result.ExitCode | Should -Be 0 -Because ($result.Lines -join "`n")
+        (Get-Content -LiteralPath $log -Raw).Trim() | Should -BeExactly 'Pester 5.9.0'
+        $result.Lines | Should -Contain 'No Pester 5.x on this machine; installing Pester 5.9.0.'
+        $result.Lines | Should -Contain "Pester version loaded: $($script:Pester5.Version)"
     }
 
     It 'fails when Invoke-Pester itself errors' {
