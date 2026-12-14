@@ -91,10 +91,7 @@ jobs:
       - name: PSScriptAnalyzer
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
-        run: |
-          $findings = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
-          $findings | Format-Table -AutoSize | Out-String | Write-Output
-          if ($findings) { throw "PSScriptAnalyzer found $($findings.Count) issue(s)" }
+        run: ./.github/scripts/ci-lint.ps1
       - name: Pester
         # Runs after a PSScriptAnalyzer failure too, so one run reports both
         # the lint findings and the test results. The job still fails.

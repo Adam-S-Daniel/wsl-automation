@@ -160,6 +160,10 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         foreach ($step in @($script:Ci.jobs.test.steps)) {
             $step.Contains('continue-on-error') | Should -BeFalse -Because 'a failed lint or test step must fail the required check'
         }
+        # The lint step is one tested script (tests/CiLint.Tests.ps1).
+        $script:Ci.jobs.test.steps[$lint].run | Should -BeExactly './.github/scripts/ci-lint.ps1'
+        $script:Ci.jobs.test.steps[$lint].shell | Should -BeExactly 'pwsh'
+        Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' '.github' 'scripts' 'ci-lint.ps1') | Should -BeTrue
     }
 
     It 'runs this file in test-linux and excludes it from the Windows test job' {

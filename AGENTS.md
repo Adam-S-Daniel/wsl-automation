@@ -445,6 +445,13 @@ Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
 excludes it. The Windows Pester step runs even after PSScriptAnalyzer fails,
 so one run reports both; the job still fails.
 
+The lint step is `.github/scripts/ci-lint.ps1`
+(`tests/CiLint.Tests.ps1` covers it). It prints one whole line per finding and
+an error annotation on the file and line, so the cause shows on the run page
+and in the pull request diff without opening the log. To lint locally, run
+that script with `pwsh` from the repository root. PowerShell on Linux defines
+fewer aliases, so it can pass there what Windows CI rejects.
+
 **Action pins.** Workflows name actions by release tag, locked to a commit in
 `.github/workflows/actions.lock`
 ([ADR 0024](https://github.com/Adam-S-Daniel/_agent-guidance/blob/main/docs/decisions/0024-actions-pin-through-lockfiles.md)).
