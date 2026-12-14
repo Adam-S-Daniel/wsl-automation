@@ -74,7 +74,11 @@ if (-not $ciPesterModule) {
     Write-Output '::error title=Pester did not run::No Pester 5.x is available after the install.'
     exit 1
 }
-Import-Module -Name $ciPesterModule.Path -Force
+# Import only when that exact module is not loaded yet: a forced re-import would
+# also replace anything a caller has already put in place of Pester's commands.
+if (-not (Get-Module -Name Pester | Where-Object { $_.Path -eq $ciPesterModule.Path })) {
+    Import-Module -Name $ciPesterModule.Path -Force
+}
 Write-Output "Pester version loaded: $((Get-Module -Name Pester).Version)"
 
 $ciPesterConfig = New-PesterConfiguration
