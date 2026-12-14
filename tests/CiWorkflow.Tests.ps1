@@ -64,12 +64,14 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         }
     }
 
-    It 'has exactly the jobs shell, test and test-linux, with no name, matrix or timeout-minutes' {
+    It 'has exactly the jobs shell, test and test-linux, with no name or matrix, and a 15-minute timeout' {
         @($script:Ci.jobs.Keys | Sort-Object) | Should -Be @('shell', 'test', 'test-linux')
         foreach ($id in $script:Ci.jobs.Keys) {
             $job = $script:Ci.jobs[$id]
             $job.Contains('name') | Should -BeFalse -Because "job $id is a required check by id"
-            $job.Contains('timeout-minutes') | Should -BeFalse -Because "job $id must not set timeout-minutes"
+            # A hung job would otherwise hold a runner for the 360-minute default;
+            # the longest job in the 2026-12 baseline took 148 s (#158, D3).
+            $job['timeout-minutes'] | Should -Be 15 -Because "job $id must time out after 15 minutes"
             if ($job.Contains('strategy')) {
                 $job.strategy.Contains('matrix') | Should -BeFalse -Because "job $id must not use a matrix"
             }
@@ -93,7 +95,7 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
             # The Windows Pester step also runs after a failed PSScriptAnalyzer
             # step, so a lint finding does not hide the test results. It is
             # the only step allowed a status function, and it stays gated.
-            if ($_ -eq 'test' -and $step.name -eq 'Pester') {
+            if (($_ -eq 'test' -and $step.name -eq 'Pester') -or ($_ -eq 'test-linux' -and "$($step.run)" -match 'ci-pester\.ps1')) {
                 $expected = '${{ !cancelled() && steps.salient.outputs.run == ''true'' }}'
             }
             $step.if | Should -BeExactly $expected -Because "step $i of job $_ must be gated on the salient step"
@@ -151,18 +153,22 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         }
     }
 
-    It 'runs PSScriptAnalyzer before Pester in the test job, with no continue-on-error' {
-        $names = @($script:Ci.jobs.test.steps | ForEach-Object { "$($_.name)" })
+    It 'runs PSScriptAnalyzer before Pester in job <_>, with no continue-on-error' -ForEach @('test', 'test-linux') {
+        # Both jobs lint (#158, D2): Linux reports sooner, and Windows stays the
+        # authority on alias findings, which Linux does not see.
+        $steps = @($script:Ci.jobs[$_].steps)
+        $names = @($steps | ForEach-Object { "$($_.name)" })
         $lint = [array]::IndexOf($names, 'PSScriptAnalyzer')
-        $pester = [array]::IndexOf($names, 'Pester')
+        $pester = @(for ($i = 0; $i -lt $steps.Count; $i++) { if ("$($steps[$i].run)" -match 'ci-pester\.ps1') { $i } })
         $lint | Should -BeGreaterThan -1
-        $pester | Should -BeGreaterThan $lint
-        foreach ($step in @($script:Ci.jobs.test.steps)) {
+        $pester.Count | Should -Be 1
+        $pester[0] | Should -BeGreaterThan $lint
+        foreach ($step in $steps) {
             $step.Contains('continue-on-error') | Should -BeFalse -Because 'a failed lint or test step must fail the required check'
         }
         # The lint step is one tested script (tests/CiLint.Tests.ps1).
-        $script:Ci.jobs.test.steps[$lint].run | Should -BeExactly './.github/scripts/ci-lint.ps1'
-        $script:Ci.jobs.test.steps[$lint].shell | Should -BeExactly 'pwsh'
+        $steps[$lint].run | Should -BeExactly './.github/scripts/ci-lint.ps1'
+        $steps[$lint].shell | Should -BeExactly 'pwsh'
         Test-Path -LiteralPath (Join-Path $PSScriptRoot '..' '.github' 'scripts' 'ci-lint.ps1') | Should -BeTrue
     }
 
