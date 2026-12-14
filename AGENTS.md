@@ -432,20 +432,22 @@ every later step; a final step reports success when nothing salient changed.
 - Any other event, or a diff that cannot be read, runs in full. Change the
   list in the script, with a case in `tests/ci-salient.test.sh`, and here.
 
-Keep the job ids, and add no `name:`, `matrix` or `concurrency:`;
+Keep the job ids, give each job `timeout-minutes: 15`, and add no `name:`,
+`matrix` or `concurrency:`;
 `tests/CiWorkflow.Tests.ps1` enforces that shape. It needs `powershell-yaml`,
-so it runs in `test-linux` and the Windows `test` job excludes it. The lint
-step is `.github/scripts/ci-lint.ps1`, which annotates each finding's file and
-line; Pester runs even after it fails, so one run reports both. Both Pester
+so it runs in `test-linux` and the Windows `test` job excludes it. Both test
+jobs lint with `.github/scripts/ci-lint.ps1`, which annotates each finding's
+file and line; Pester runs even after it fails, so one run reports both.
+Linux reports about a minute sooner, but Windows stays the authority: Linux
+defines fewer aliases, so it passes some alias findings Windows rejects. Both Pester
 steps run `.github/scripts/ci-pester.ps1`, which writes a one-line result to
 the job summary, annotates each failed test, block and container on its file
 and line, and fails the step on any of them or when Invoke-Pester returns no
 result. It loads the newest Pester 5.x the runner image has and installs a
 fixed 5.x (`$ciPesterFallbackVersion`) only when there is none, since Pester 6
 is a breaking major; bump that pin by hand. `tests/CiPester.Tests.ps1` proves
-each case and runs in `test-linux` only (each case starts a child pwsh). Run that
-script with `pwsh` to lint locally, but Linux defines fewer aliases, so it can
-pass there what Windows CI rejects.
+each case and runs in `test-linux` only (each case starts a child pwsh). Run
+the lint script with `pwsh` to lint locally, with the same Linux caveat.
 
 **Action pins.** Workflows name actions by release tag, locked to a commit in
 `.github/workflows/actions.lock`
