@@ -282,7 +282,7 @@ ccstatusline sync, both `-MultipleInstances IgnoreNew`) are where it bites
 hardest: one hung instance suppresses every subsequent interval for the whole
 execution-time limit, not just the next one.
 
-**Recognising it:** the run starts on time, the log stops a few seconds in, and
+**Recognizing it:** the run starts on time, the log stops a few seconds in, and
 Task Scheduler Id 329 terminates it at *exactly* `ExecutionTimeLimit` later (2h
 for the backup and the keeper, 5 min for ccstatusline).
 `LastTaskResult=267014` (`0x41306`, `SCHED_S_TASK_TERMINATED`) is the signature
