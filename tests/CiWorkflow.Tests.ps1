@@ -188,7 +188,7 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
 
         $windows = @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
         $windows.Count | Should -Be 1
-        $windows[0].run | Should -BeExactly ". ./.github/scripts/ci-pester.ps1 -Path ./tests -ExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'" -Because 'the Windows job has no powershell-yaml, and CiPester.Tests.ps1 runs on Linux'
+        $windows[0].run | Should -BeExactly "./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests -CiPesterExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'" -Because 'the Windows job has no powershell-yaml, and CiPester.Tests.ps1 runs on Linux'
         $linux[0].run | Should -Match ([regex]::Escape("'./tests/CiPester.Tests.ps1'")) -Because 'test-linux must run the CI Pester step tests the Windows job excludes'
         @($script:Ci.jobs.test.steps | Where-Object { "$($_.run)" -match 'powershell-yaml' -and "$($_.run)" -match 'Install-Module' }).Count |
             Should -Be 0 -Because 'the Windows job no longer installs powershell-yaml'
@@ -201,9 +201,6 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
             $steps = @($script:Ci.jobs[$id].steps | Where-Object { "$($_.run)" -match 'ci-pester\.ps1' })
             $steps.Count | Should -Be 1 -Because "job $id runs Pester exactly once"
             $steps[0].shell | Should -BeExactly 'pwsh'
-            # Dot-sourced, so Invoke-Pester runs in the step's global scope as
-            # it did inline; see the top of ci-pester.ps1.
-            $steps[0].run | Should -Match '(^|\n)\. \./\.github/scripts/ci-pester\.ps1 ' -Because "job $id must dot-source ci-pester.ps1"
         }
         foreach ($id in $script:Ci.jobs.Keys) {
             foreach ($step in @($script:Ci.jobs[$id].steps)) {

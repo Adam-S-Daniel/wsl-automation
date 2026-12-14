@@ -17,17 +17,18 @@ script decides the exit code itself; it fails in every case Run.Exit did.
 
 tests/CiPester.Tests.ps1 runs this against throwaway test files.
 
-Dot-source it (". ./.github/scripts/ci-pester.ps1 ..."), as both CI steps do,
-so Invoke-Pester runs in the caller's scope rather than in a new script scope.
-Called with "&" or by path, tests/InvokeWslBackup.Tests.ps1 failed one test
-whose Mock -ParameterFilter reads a $script: variable: the mock no longer
-matched (CI run 49343326827).
+Every variable that exists while Invoke-Pester runs carries a ciPester
+prefix, the two parameters included. PowerShell scopes are dynamic, so a test
+can read this script's variables: a Mock -ParameterFilter that reads "$Path"
+for an unbound parameter got this script's former -Path value, and its mock
+stopped matching (tests/InvokeWslBackup.Tests.ps1:354, CI runs 49343326827
+and 49344419650).
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string[]]$Path,
-    [string[]]$ExcludePath = @()
+    [string[]]$CiPesterTestPath,
+    [string[]]$CiPesterExcludePath = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,51 +59,51 @@ function Write-FailureAnnotation {
     Write-Output ('::error {0}::{1}' -f ($properties -join ','), (ConvertTo-WorkflowCommandText -Text $message))
 }
 
-$pester = Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1
-Write-Output "Pester version available: $($pester.Version)"
+$ciPesterModule = Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1
+Write-Output "Pester version available: $($ciPesterModule.Version)"
 
-$cfg = New-PesterConfiguration
-$cfg.Run.Path = $Path
-if ($ExcludePath.Count -gt 0) { $cfg.Run.ExcludePath = $ExcludePath }
-$cfg.Run.PassThru = $true
-$cfg.Run.Exit = $false
-$cfg.Output.Verbosity = 'Detailed'
+$ciPesterConfig = New-PesterConfiguration
+$ciPesterConfig.Run.Path = $CiPesterTestPath
+if ($CiPesterExcludePath.Count -gt 0) { $ciPesterConfig.Run.ExcludePath = $CiPesterExcludePath }
+$ciPesterConfig.Run.PassThru = $true
+$ciPesterConfig.Run.Exit = $false
+$ciPesterConfig.Output.Verbosity = 'Detailed'
 
-$result = $null
+$ciPesterResult = $null
 try {
-    $result = Invoke-Pester -Configuration $cfg
+    $ciPesterResult = Invoke-Pester -Configuration $ciPesterConfig
 }
 catch {
     Write-Output ('::error title=Pester did not run::' + (ConvertTo-WorkflowCommandText -Text "$_"))
-    $result = $null
+    $ciPesterResult = $null
 }
 
-if ($null -eq $result -or $null -eq $result.Result) {
+if ($null -eq $ciPesterResult -or $null -eq $ciPesterResult.Result) {
     $line = 'Pester: no result (Invoke-Pester errored or returned nothing)'
     Write-Output $line
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $line }
     exit 1
 }
 
-foreach ($test in @($result.Failed)) {
+foreach ($test in @($ciPesterResult.Failed)) {
     Write-FailureAnnotation -Kind 'Test' -Name "$($test.ExpandedPath)" -File "$($test.ScriptBlock.File)" -Line ([int]$test.StartLine) -ErrorRecord $test.ErrorRecord
 }
-foreach ($block in @($result.FailedBlocks)) {
+foreach ($block in @($ciPesterResult.FailedBlocks)) {
     Write-FailureAnnotation -Kind 'Block' -Name "$($block.Path -join '.')" -File "$($block.ScriptBlock.File)" -Line ([int]$block.StartLine) -ErrorRecord $block.ErrorRecord
 }
-foreach ($container in @($result.FailedContainers)) {
+foreach ($container in @($ciPesterResult.FailedContainers)) {
     Write-FailureAnnotation -Kind 'Container' -Name "$($container.Item)" -File "$($container.Item)" -Line 0 -ErrorRecord $container.ErrorRecord
 }
 
-$failedCount = [int]$result.FailedCount
-$failedBlocks = [int]$result.FailedBlocksCount
-$failedContainers = [int]$result.FailedContainersCount
+$failedCount = [int]$ciPesterResult.FailedCount
+$failedBlocks = [int]$ciPesterResult.FailedBlocksCount
+$failedContainers = [int]$ciPesterResult.FailedContainersCount
 $line = 'Pester {0}: {1} passed, {2} failed, {3} skipped, {4} not run; {5} failed block(s), {6} failed container(s)' -f `
-    $result.Result, [int]$result.PassedCount, $failedCount, [int]$result.SkippedCount, [int]$result.NotRunCount, $failedBlocks, $failedContainers
+    $ciPesterResult.Result, [int]$ciPesterResult.PassedCount, $failedCount, [int]$ciPesterResult.SkippedCount, [int]$ciPesterResult.NotRunCount, $failedBlocks, $failedContainers
 Write-Output $line
 if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $line }
 
-if ("$($result.Result)" -ne 'Passed' -or $failedCount -gt 0 -or $failedBlocks -gt 0 -or $failedContainers -gt 0) {
+if ("$($ciPesterResult.Result)" -ne 'Passed' -or $failedCount -gt 0 -or $failedBlocks -gt 0 -or $failedContainers -gt 0) {
     exit 1
 }
 

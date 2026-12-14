@@ -19,13 +19,13 @@ BeforeAll {
         $dir
     }
 
-    # Dot-sources the script in a child pwsh from $Dir, as CI does; $Prelude runs first in the
+    # Runs the script in a child pwsh from $Dir; $Prelude runs first in the
     # same child, to replace Invoke-Pester. Returns the exit code, the output
     # lines and the job-summary text. Only the file name is asserted in an
     # annotation: on Windows the temp directory can be an 8.3 short path.
     function script:Invoke-CiPester([string]$Dir, [string]$Prelude = '') {
         $summary = Join-Path $Dir 'summary.md'
-        $command = ". '$($script:PesterScript)' -Path '$Dir'; exit `$LASTEXITCODE"
+        $command = "& '$($script:PesterScript)' -CiPesterTestPath '$Dir'; exit `$LASTEXITCODE"
         if ($Prelude) { $command = "$Prelude`n$command" }
         $previous = $env:GITHUB_STEP_SUMMARY
         $env:GITHUB_STEP_SUMMARY = $summary
@@ -54,6 +54,16 @@ Describe 'CI Pester step (.github/scripts/ci-pester.ps1)' {
         @($result.Lines | Where-Object { $_ -like '::error*' }).Count | Should -Be 0
         $result.Summary.Trim() | Should -BeExactly 'Pester Passed: 1 passed, 0 failed, 0 skipped, 0 not run; 0 failed block(s), 0 failed container(s)'
         $result.Lines | Should -Contain $result.Summary.Trim()
+    }
+
+    It 'leaks no Path, ExcludePath, cfg or result variable into the tests it runs' {
+        # Scopes are dynamic: a Mock -ParameterFilter that reads "$Path" for an unbound
+        # parameter sees the caller's $Path. A -Path parameter here once broke such a mock
+        # in tests/InvokeWslBackup.Tests.ps1.
+        $source = "Describe 'scope' {`n    It 'sees none of the runner variables' {`n        foreach (`$name in 'Path', 'ExcludePath', 'cfg', 'result', 'pester') {`n            Get-Variable -Name `$name -ValueOnly -ErrorAction SilentlyContinue | Should -BeNullOrEmpty -Because `$name`n        }`n    }`n}`n"
+        $dir = New-PesterCase 'scope' @{ 'Scope.Tests.ps1' = $source }
+        $result = Invoke-CiPester $dir
+        $result.ExitCode | Should -Be 0 -Because ($result.Lines -join "`n")
     }
 
     It 'fails on a failed test and annotates it on its file and line' {
