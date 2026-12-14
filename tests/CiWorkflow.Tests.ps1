@@ -124,6 +124,33 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         @($steps | Where-Object { $_.run -eq 'bash tests/ci-salient.test.sh' }).Count | Should -Be 1
     }
 
+    It 'lints every tracked shell script and runs every shell behavior test in the shell job' {
+        # The ShellCheck file list and the one-step-per-test list are kept by
+        # hand, so a new script or test could be committed and never run.
+        $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+        $tracked = @(git -C $repoRoot ls-files -- 'scripts/*.sh' 'tests/*.sh' '.github/scripts/*.sh')
+        $LASTEXITCODE | Should -Be 0 -Because 'git ls-files must succeed'
+        $tracked.Count | Should -BeGreaterThan 0
+
+        $steps = @($script:Ci.jobs.shell.steps)
+        $shellcheck = @($steps | Where-Object { $_.name -eq 'ShellCheck' })
+        $shellcheck.Count | Should -Be 1
+        $words = @(-split $shellcheck[0].run)
+        $words[0] | Should -BeExactly 'shellcheck'
+        $linted = @($words | Select-Object -Skip 1)
+
+        foreach ($file in $tracked) {
+            $linted | Should -Contain $file -Because "$file is tracked, so the ShellCheck step must name it"
+        }
+        foreach ($file in $linted) {
+            $tracked | Should -Contain $file -Because "the ShellCheck step names $file, which is not a tracked script"
+        }
+        foreach ($test in @($tracked | Where-Object { $_ -like 'tests/*.test.sh' })) {
+            @($steps | Where-Object { $_.run -eq "bash $test" }).Count |
+                Should -Be 1 -Because "$test needs exactly one step in the shell job"
+        }
+    }
+
     It 'runs PSScriptAnalyzer before Pester in the test job, with no continue-on-error' {
         $names = @($script:Ci.jobs.test.steps | ForEach-Object { "$($_.name)" })
         $lint = [array]::IndexOf($names, 'PSScriptAnalyzer')
