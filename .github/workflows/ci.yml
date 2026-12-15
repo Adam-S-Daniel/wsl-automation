@@ -9,13 +9,14 @@ permissions:
 jobs:
   shell:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 15
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Decide whether salient paths changed
+        timeout-minutes: 15
         id: salient
         shell: bash
         env:
@@ -24,62 +25,79 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-salient.sh
       - name: Verify action lockfile
+        timeout-minutes: 15
         uses: Adam-S-Daniel/verify-actions-lock@v1.3.0
       - name: ShellCheck
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: shellcheck scripts/portable.sh tests/portable-stubs.sh tests/portable.test.sh scripts/update-task-checkout.sh tests/update-task-checkout.test.sh scripts/task-settings.sh tests/task-settings.test.sh scripts/sync-codex-cloud-environments.sh tests/sync-codex-cloud-environments.test.sh scripts/publish-usage-census.sh tests/publish-usage-census.test.sh scripts/run-session-miner.sh tests/run-session-miner.test.sh scripts/run-memory-map-refresh.sh tests/run-memory-map-refresh.test.sh scripts/run-memory-curation.sh tests/run-memory-curation.test.sh scripts/wsl-restic-backup.sh tests/wsl-restic-backup.test.sh scripts/publish-waiting-feed.sh tests/publish-waiting-feed.test.sh scripts/publish-task-health.sh tests/publish-task-health.test.sh scripts/publish-loop-status.sh tests/publish-loop-status.test.sh .github/scripts/ci-salient.sh tests/ci-salient.test.sh
       - name: CI salient-path gate behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/ci-salient.test.sh
       - name: Codex Cloud environment sync behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/sync-codex-cloud-environments.test.sh
       - name: Portable tool helpers behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/portable.test.sh
       - name: Task settings resolver behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/task-settings.test.sh
       - name: Task checkout bootstrap behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/update-task-checkout.test.sh
       - name: Usage census wrapper behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/publish-usage-census.test.sh
       - name: Session miner wrapper behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/run-session-miner.test.sh
       - name: Memory map refresh wrapper behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/run-memory-map-refresh.test.sh
       - name: Memory curation wrapper behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/run-memory-curation.test.sh
       - name: Waiting feed publish behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/publish-waiting-feed.test.sh
       - name: Task health publish behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/publish-task-health.test.sh
       - name: Loop status publish behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/publish-loop-status.test.sh
       - name: restic backup script behavior test
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         run: bash tests/wsl-restic-backup.test.sh
       - name: Nothing salient changed
+        timeout-minutes: 15
         if: steps.salient.outputs.run != 'true'
         shell: bash
         run: echo "No salient path changed; skipping."
   test:
     runs-on: windows-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 15
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Decide whether salient paths changed
+        timeout-minutes: 15
         id: salient
         shell: bash
         env:
@@ -88,16 +106,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-salient.sh
       - name: Show tool versions
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: |
           $PSVersionTable.PSVersion
           Get-Module -ListAvailable Pester, PSScriptAnalyzer | Select-Object Name, Version
       - name: PSScriptAnalyzer
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: ./.github/scripts/ci-lint.ps1
       - name: Pester
+        timeout-minutes: 15
         # Runs after a PSScriptAnalyzer failure too, so one run reports both
         # the lint findings and the test results. The job still fails.
         if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
@@ -107,18 +128,20 @@ jobs:
         # is a wildcard matched against the full path.
         run: ./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests -CiPesterExcludePath '*CiWorkflow.Tests.ps1', '*CiPester.Tests.ps1'
       - name: Nothing salient changed
+        timeout-minutes: 15
         if: steps.salient.outputs.run != 'true'
         shell: bash
         run: echo "No salient path changed; skipping."
   test-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 15
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Decide whether salient paths changed
+        timeout-minutes: 15
         id: salient
         shell: bash
         env:
@@ -127,14 +150,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-salient.sh
       - name: Install powershell-yaml
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: Install-Module -Name powershell-yaml -RequiredVersion 0.4.12 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
       - name: PSScriptAnalyzer
+        timeout-minutes: 15
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: ./.github/scripts/ci-lint.ps1
       - name: Pester (whole suite, Linux, in a PID namespace)
+        timeout-minutes: 15
         # Runs after a PSScriptAnalyzer failure too, as in the test job.
         if: ${{ !cancelled() && steps.salient.outputs.run == 'true' }}
         # Some suites signal processes, so they run in their own PID namespace.
@@ -143,6 +169,7 @@ jobs:
         shell: bash
         run: sudo -E unshare --pid --fork --mount-proc -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env HOME="$HOME" "$(command -v pwsh)" -NoProfile -NonInteractive -File ./.github/scripts/ci-pester.ps1 -CiPesterTestPath ./tests
       - name: Nothing salient changed
+        timeout-minutes: 15
         if: steps.salient.outputs.run != 'true'
         shell: bash
         run: echo "No salient path changed; skipping."

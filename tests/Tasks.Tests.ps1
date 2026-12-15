@@ -639,7 +639,7 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
                 $TaskName -eq 'Memory Map Refresh' -and
                 $Action.Execute -like '*wsl.exe' -and
                 @($Trigger).Count -eq 1 -and $Trigger.IsWeekly -and -not $Trigger.IsDaily -and
-                $Trigger.DaysOfWeek -eq 'Sunday' -and $Trigger.At -eq '09:17' -and
+                (@($Trigger.DaysOfWeek) -join ',') -eq 'Sunday' -and $Trigger.At -eq '09:17' -and
                 $Principal.FakePrincipal -and $Principal.LogonType -eq 'S4U'
             }
 
@@ -684,7 +684,7 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
                 $TaskName -eq 'Custom Refresh' -and
                 $Action.Execute -eq 'C:\fake\wsl.exe' -and
                 $Action.Argument -match '--distribution Debian' -and
-                $Trigger.DaysOfWeek -eq 'Friday' -and $Trigger.At -eq '04:05'
+                (@($Trigger.DaysOfWeek) -join ',') -eq 'Friday' -and $Trigger.At -eq '04:05'
             }
             Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter {
                 $TaskName -eq 'Memory Map Refresh'

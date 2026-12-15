@@ -433,8 +433,10 @@ every later step; a final step reports success when nothing salient changed.
 - Any other event, or a diff that cannot be read, runs in full. Change the
   list in the script, with a case in `tests/ci-salient.test.sh`, and here.
 
-Keep the job ids, give each job `timeout-minutes: 15`, and add no `name:`,
-`matrix` or `concurrency:`;
+Keep the job ids, give each STEP `timeout-minutes: 15` (never the job: these
+jobs are required checks, and a job its own limit stops reports cancelled,
+which blocks the merge; agent-checks' required-check rule), and add no
+`name:`, `matrix` or `concurrency:`;
 `tests/CiWorkflow.Tests.ps1` enforces that shape. `test-linux` runs the whole
 Pester suite (Windows-only tests skip there) inside a PID namespace, because
 some suites signal processes; the runner has no unprivileged user namespaces,

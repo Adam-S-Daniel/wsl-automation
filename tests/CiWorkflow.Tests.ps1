@@ -64,14 +64,19 @@ Describe 'CI workflow shape (required-check readiness)' -Skip:(-not $script:Yaml
         }
     }
 
-    It 'has exactly the jobs shell, test and test-linux, with no name or matrix, and a 15-minute timeout' {
+    It 'has exactly the jobs shell, test and test-linux, with no name or matrix, and a 15-minute timeout on every step' {
         @($script:Ci.jobs.Keys | Sort-Object) | Should -Be @('shell', 'test', 'test-linux')
         foreach ($id in $script:Ci.jobs.Keys) {
             $job = $script:Ci.jobs[$id]
             $job.Contains('name') | Should -BeFalse -Because "job $id is a required check by id"
-            # A hung job would otherwise hold a runner for the 360-minute default;
-            # the longest job in the 2026-12 baseline took 148 s (#158, D3).
-            $job['timeout-minutes'] | Should -Be 15 -Because "job $id must time out after 15 minutes"
+            # A hung step would otherwise hold a runner for the 360-minute default; the longest
+            # job in the 2026-12 baseline took 148 s (#158, D3). The limit sits on each step, not
+            # the job: a job its own limit stops reports cancelled, and a cancelled required
+            # check blocks the merge until someone re-runs it (agent-checks required-check rule).
+            $job.Contains('timeout-minutes') | Should -BeFalse -Because "job $id is a required check and keeps no job-level limit"
+            foreach ($step in @($job.steps)) {
+                $step['timeout-minutes'] | Should -Be 15 -Because "every step of job $id must time out after 15 minutes"
+            }
             if ($job.Contains('strategy')) {
                 $job.strategy.Contains('matrix') | Should -BeFalse -Because "job $id must not use a matrix"
             }
