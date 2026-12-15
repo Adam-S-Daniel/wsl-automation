@@ -95,7 +95,8 @@ laptop asleep at their minute otherwise skipped the day (result 2147946720,
 `0x800710E0`; [evidence](docs/evidence/agents-md-observations.md)). The backup stays
 off it (above) because `wsl --export` dies in the post-wake window; these
 scripts only need a working `wsl.exe`, and the restart interval clears that
-window if a catch-up lands in it. Memory Curation, the waiting-feed
+window if a catch-up lands in it. `Memory Map Refresh` (weekly) sets the same
+three with its own 60 minute execution limit. Memory Curation, the waiting-feed
 publisher, the Docker watchdog and the Codex cloud sync do not set it (a missed
 run is skipped); the Claude settings sync sets it on its own.
 
@@ -432,8 +433,10 @@ every later step; a final step reports success when nothing salient changed.
 - Any other event, or a diff that cannot be read, runs in full. Change the
   list in the script, with a case in `tests/ci-salient.test.sh`, and here.
 
-Keep the job ids, give each job `timeout-minutes: 15`, and add no `name:`,
-`matrix` or `concurrency:`;
+Keep the job ids, give each STEP `timeout-minutes: 15` (never the job: these
+jobs are required checks, and a job its own limit stops reports cancelled,
+which blocks the merge; agent-checks' required-check rule), and add no
+`name:`, `matrix` or `concurrency:`;
 `tests/CiWorkflow.Tests.ps1` enforces that shape. `test-linux` runs the whole
 Pester suite (Windows-only tests skip there) inside a PID namespace, because
 some suites signal processes; the runner has no unprivileged user namespaces,

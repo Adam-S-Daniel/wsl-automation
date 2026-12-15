@@ -220,13 +220,13 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             }
         }
 
-        It 'runs all eleven background tasks as S4U in session 0, where no desktop window can flash' {
+        It 'runs all twelve background tasks as S4U in session 0, where no desktop window can flash' {
             Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
                 -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
 
             # The backup, keeper, ccstatusline sync, memory log, Claude settings sync, Codex Cloud sync, usage census, session miner,
-            # memory curation, waiting feed publish, and task health publish are windowless background tasks.
-            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 11 -Exactly -ParameterFilter {
+            # memory map refresh, memory curation, waiting feed publish, and task health publish are windowless background tasks.
+            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 12 -Exactly -ParameterFilter {
                 $LogonType -eq 'S4U'
             }
         }
@@ -530,7 +530,7 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
                 $TaskName -eq 'Usage Census Publish' -and $Principal.UserId -eq "$env:USERDOMAIN\$env:USERNAME"
             }
-            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 11 -Exactly -ParameterFilter {
+            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 12 -Exactly -ParameterFilter {
                 $LogonType -eq 'S4U' -and $UserId -eq "$env:USERDOMAIN\$env:USERNAME"
             }
         }
@@ -599,7 +599,7 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
                 $TaskName -eq 'Session Miner' -and $Principal.UserId -eq "$env:USERDOMAIN\$env:USERNAME"
             }
-            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 11 -Exactly -ParameterFilter {
+            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskPrincipal -Times 12 -Exactly -ParameterFilter {
                 $LogonType -eq 'S4U' -and $UserId -eq "$env:USERDOMAIN\$env:USERNAME"
             }
         }
@@ -629,6 +629,66 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
             # A raw trailing backslash before the closing quote would escape it and swallow --exec.
             $minerAction.Argument.Contains('--cd "' + $script:scriptsDir + '" --exec') | Should -BeTrue
             $minerAction.Argument | Should -Not -Match '\\"'
+        }
+
+        It 'registers the memory map refresh task as a direct wsl.exe action with one weekly Sunday 09:17 trigger and S4U' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh' -and
+                $Action.Execute -like '*wsl.exe' -and
+                @($Trigger).Count -eq 1 -and $Trigger.IsWeekly -and -not $Trigger.IsDaily -and
+                (@($Trigger.DaysOfWeek) -join ',') -eq 'Sunday' -and $Trigger.At -eq '09:17' -and
+                $Principal.FakePrincipal -and $Principal.LogonType -eq 'S4U'
+            }
+
+            $refreshAction = @($script:capturedActions | Where-Object { $_.Argument -match 'run-memory-map-refresh\.sh' })
+            $refreshAction.Count | Should -Be 1
+            $refreshAction[0].Argument | Should -Match '--distribution Ubuntu'
+            $refreshAction[0].Argument.Contains('--cd "' + $script:scriptsDir + '"') | Should -BeTrue
+            $refreshAction[0].Argument | Should -Match '--exec /bin/bash \./run-memory-map-refresh\.sh$'
+            $refreshAction[0].Argument | Should -Not -Match 'pwsh'
+        }
+
+        It 'gives the memory map refresh its own settings: a 60 minute limit, catch-up and restarts' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation New-ScheduledTaskSettingsSet -Times 1 -Exactly -ParameterFilter {
+                $ExecutionTimeLimit.TotalMinutes -eq 60 -and $MultipleInstances -eq 'IgnoreNew' -and
+                $AllowStartIfOnBatteries -and $DontStopIfGoingOnBatteries -and $StartWhenAvailable -and
+                $RestartCount -eq 3 -and $RestartInterval.TotalMinutes -eq 10
+            }
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh' -and $Settings.ExecutionTimeLimit.TotalMinutes -eq 60 -and
+                $Settings.StartWhenAvailable -and $Settings.RestartCount -eq 3
+            }
+        }
+
+        It 'builds the memory map refresh principal for the current user, never SYSTEM, as S4U' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh' -and $Principal.UserId -eq "$env:USERDOMAIN\$env:USERNAME"
+            }
+        }
+
+        It 'honors the memory map refresh name, day, time, -WslExePath and -DistroName' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -DistroName 'Debian' -MemoryMapRefreshTaskName 'Custom Refresh' `
+                -MemoryMapRefreshDay 'Friday' -MemoryMapRefreshTime '04:05' -WslExePath 'C:\fake\wsl.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Custom Refresh' -and
+                $Action.Execute -eq 'C:\fake\wsl.exe' -and
+                $Action.Argument -match '--distribution Debian' -and
+                (@($Trigger.DaysOfWeek) -join ',') -eq 'Friday' -and $Trigger.At -eq '04:05'
+            }
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh'
+            }
         }
 
         It 'registers the memory curation task as a direct wsl.exe action with one daily trigger, S4U, a 3 hour limit, and no catch-up setting' {
@@ -1314,6 +1374,44 @@ Describe 'Set-WslAutomationScheduledTasks' -Skip:(-not $IsWindows) {
         }
     }
 
+    Context 'when the memory map refresh task already exists' {
+
+        BeforeEach {
+            $script:existingMemoryMapRefreshTask = [pscustomobject]@{
+                TaskName  = 'Memory Map Refresh'
+                Settings  = [pscustomobject]@{ ExistingSettings = $true }
+                Principal = [pscustomobject]@{ ExistingPrincipal = $true }
+            }
+
+            Mock -ModuleName WslAutomation Get-ScheduledTask {
+                if ($TaskName -eq 'Memory Map Refresh') {
+                    return $script:existingMemoryMapRefreshTask
+                }
+                return $null
+            }
+        }
+
+        It 'rebuilds settings and principal while replacing the action and trigger in place' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Set-WslScheduledTask -Times 1 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh' -and
+                $Action.Argument -match 'run-memory-map-refresh\.sh' -and
+                $Trigger.IsWeekly -and $Settings.FakeSettings -and $Principal.FakePrincipal
+            }
+        }
+
+        It 'does not create a second memory map refresh task' {
+            Set-WslAutomationScheduledTasks -ScriptsDir $script:scriptsDir -BackupDir $script:backupDir -ResticRepoDir $script:resticRepoDir `
+                -PwshPath 'C:\fake\pwsh.exe' -Confirm:$false
+
+            Should -Invoke -ModuleName WslAutomation Register-WslScheduledTask -Times 0 -Exactly -ParameterFilter {
+                $TaskName -eq 'Memory Map Refresh'
+            }
+        }
+    }
+
     Context 'when the memory curation task already exists' {
 
         BeforeEach {
@@ -1752,6 +1850,7 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
             foreach ($expanded in $Node.FindAll({ param($n) $n -is [Management.Automation.Language.ExpandableStringExpressionAst] }, $true)) {
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-usage-census.sh')) { 'publish-usage-census.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./run-session-miner.sh')) { 'run-session-miner.sh' }
+                if ($expanded.Value.EndsWith('--exec /bin/bash ./run-memory-map-refresh.sh')) { 'run-memory-map-refresh.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./run-memory-curation.sh')) { 'run-memory-curation.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-waiting-feed.sh')) { 'publish-waiting-feed.sh' }
                 if ($expanded.Value.EndsWith('--exec /bin/bash ./publish-task-health.sh')) { 'publish-task-health.sh' }
@@ -1801,7 +1900,7 @@ Describe 'Scheduled task checkout bootstrap coverage (PowerShell AST)' {
 
     It 'covers every script action the installer registers' {
         @($script:actionScripts | Sort-Object) | Should -Be @(
-            'ensure-claude-session.ps1', 'ensure-docker-wsl-integration.ps1', 'log-wsl-memory.ps1', 'publish-task-health.sh', 'publish-usage-census.sh', 'publish-waiting-feed.sh', 'run-memory-curation.sh', 'run-session-miner.sh',
+            'ensure-claude-session.ps1', 'ensure-docker-wsl-integration.ps1', 'log-wsl-memory.ps1', 'publish-task-health.sh', 'publish-usage-census.sh', 'publish-waiting-feed.sh', 'run-memory-curation.sh', 'run-memory-map-refresh.sh', 'run-session-miner.sh',
             'sync-ccstatusline-config.ps1', 'sync-claude-settings.ps1', 'sync-codex-cloud-environments.ps1', 'wsl-restic-backup.ps1'
         )
     }

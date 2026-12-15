@@ -196,6 +196,19 @@ function Set-WslAutomationScheduledTasks {
         Time of day (HH:mm) the session miner task's daily trigger fires. Defaults to '12:47',
         ten minutes after the usage census so the two never overlap.
 
+    .PARAMETER MemoryMapRefreshTaskName
+        Name of the scheduled task that runs the weekly memory map refresh from WSL. Defaults to
+        'Memory Map Refresh'.
+
+    .PARAMETER MemoryMapRefreshDay
+        Day of the week the memory map refresh task's weekly trigger fires. Defaults to
+        'Sunday': weekly is enough for a map, and Sunday stays clear of the Monday noon to 2 PM
+        ET window.
+
+    .PARAMETER MemoryMapRefreshTime
+        Time of day (HH:mm) the memory map refresh task's weekly trigger fires. Defaults to
+        '09:17', a quiet time well away from the 12:37 to 12:47 daily census and miner slot.
+
     .PARAMETER MemoryCurationTaskName
         Name of the scheduled task that runs the daily memory curation from WSL. Defaults to
         'Memory Curation'.
@@ -341,6 +354,13 @@ function Set-WslAutomationScheduledTasks {
         [string]$SessionMinerTaskName = 'Session Miner',
 
         [string]$SessionMinerTime = '12:47',
+
+        [string]$MemoryMapRefreshTaskName = 'Memory Map Refresh',
+
+        [ValidateSet('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')]
+        [string]$MemoryMapRefreshDay = 'Sunday',
+
+        [string]$MemoryMapRefreshTime = '09:17',
 
         [string]$MemoryCurationTaskName = 'Memory Curation',
 
@@ -781,6 +801,34 @@ function Set-WslAutomationScheduledTasks {
         }
     }
 
+    # --- Memory map refresh: one weekly trigger, wsl.exe as the action ------
+    # Built like the session miner above (wsl.exe directly, S4U, session 0), but weekly, with its
+    # OWN settings: the cloud fetch plus the collector can outlast the 15 minute catch-up limit
+    # the daily publish tasks share, so the limit is 60 minutes. StartWhenAvailable and the
+    # restarts are kept: a missed Sunday is caught up on wake, and a run that hits WSL's
+    # post-wake window is retried. No model is called, and the refresh never pushes to main.
+    $memoryMapRefreshArguments = "--distribution $DistroName --cd `"$ScriptsDir`" --exec /bin/bash ./run-memory-map-refresh.sh"
+    $memoryMapRefreshAction = New-ScheduledTaskAction -Execute $WslExePath -Argument $memoryMapRefreshArguments
+    $memoryMapRefreshTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $MemoryMapRefreshDay -At $MemoryMapRefreshTime | ConvertTo-WslLocalTimeTrigger
+    $memoryMapRefreshSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 10) `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 60) -MultipleInstances IgnoreNew
+    $memoryMapRefreshPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
+
+    $existingMemoryMapRefreshTask = Get-ScheduledTask -TaskName $MemoryMapRefreshTaskName -ErrorAction SilentlyContinue
+    if ($existingMemoryMapRefreshTask) {
+        if ($PSCmdlet.ShouldProcess($MemoryMapRefreshTaskName, 'Update scheduled task')) {
+            Set-WslScheduledTask -TaskName $MemoryMapRefreshTaskName -Action $memoryMapRefreshAction -Trigger $memoryMapRefreshTrigger `
+                -Settings $memoryMapRefreshSettings -Principal $memoryMapRefreshPrincipal
+        }
+    }
+    else {
+        if ($PSCmdlet.ShouldProcess($MemoryMapRefreshTaskName, 'Register scheduled task')) {
+            Register-WslScheduledTask -TaskName $MemoryMapRefreshTaskName -Action $memoryMapRefreshAction -Trigger $memoryMapRefreshTrigger `
+                -Settings $memoryMapRefreshSettings -Principal $memoryMapRefreshPrincipal
+        }
+    }
+
     # --- Memory curation: one daily trigger, wsl.exe as the action
     # Built like the session miner above (wsl.exe directly, S4U, session 0), but without StartWhenAvailable:
     # a missed day is simply curated the next day. The wrapper bounds its own Claude run at 2
@@ -1015,6 +1063,7 @@ function Set-WslAutomationScheduledTasks {
     Write-Information -MessageData "Codex Cloud task '$CodexCloudEnvironmentSyncTaskName' (background/S4U, $codexTaskState): $codexCloudSyncArguments (daily at 00:00 and 12:00)" -InformationAction Continue
     Write-Information -MessageData "Usage census task '$UsageCensusTaskName' (background/S4U): $WslExePath $usageCensusArguments (daily at $UsageCensusTime)" -InformationAction Continue
     Write-Information -MessageData "Session miner task '$SessionMinerTaskName' (background/S4U): $WslExePath $sessionMinerArguments (daily at $SessionMinerTime)" -InformationAction Continue
+    Write-Information -MessageData "Memory map refresh task '$MemoryMapRefreshTaskName' (background/S4U): $WslExePath $memoryMapRefreshArguments (weekly on $MemoryMapRefreshDay at $MemoryMapRefreshTime)" -InformationAction Continue
     Write-Information -MessageData "Memory curation task '$MemoryCurationTaskName' (background/S4U): $WslExePath $memoryCurationArguments (daily at $MemoryCurationTime)" -InformationAction Continue
     Write-Information -MessageData "Waiting feed task '$WaitingFeedTaskName' (background/S4U): $WslExePath $waitingFeedArguments (repeats every 1 min, indefinitely)" -InformationAction Continue
     Write-Information -MessageData "Task health task '$TaskHealthTaskName' (background/S4U): $WslExePath $taskHealthArguments (daily at $TaskHealthTime)" -InformationAction Continue
