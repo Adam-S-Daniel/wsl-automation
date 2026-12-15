@@ -4,7 +4,7 @@
 .SYNOPSIS
     Wrapper script for Set-WslAutomationScheduledTasks; installs or updates the WSL backup,
     Claude Code session keeper, ccstatusline config sync, WSL memory log, Codex Cloud environment
-    sync, and usage census publish, session miner, memory curation, waiting feed, and task health
+    sync, and usage census publish, session miner, memory map refresh, memory curation, waiting feed, and task health
     scheduled tasks, and the Docker Desktop WSL integration watchdog.
 
 .DESCRIPTION
@@ -17,7 +17,7 @@
 .PARAMETER ScriptsDir
     Directory containing wsl-restic-backup.ps1 (and the wsl-restic-backup.sh and
     wsl-restic-excludes.txt it runs), ensure-claude-session.ps1, and
-    sync-ccstatusline-config.ps1, log-wsl-memory.ps1, sync-claude-settings.ps1, sync-codex-cloud-environments.ps1, ensure-docker-wsl-integration.ps1, publish-usage-census.sh, run-session-miner.sh, run-memory-curation.sh, and publish-task-health.sh.
+    sync-ccstatusline-config.ps1, log-wsl-memory.ps1, sync-claude-settings.ps1, sync-codex-cloud-environments.ps1, ensure-docker-wsl-integration.ps1, publish-usage-census.sh, run-session-miner.sh, run-memory-map-refresh.sh, run-memory-curation.sh, and publish-task-health.sh.
     Defaults to the directory this script lives in.
 
 .PARAMETER BackupDir
@@ -113,6 +113,17 @@
 .PARAMETER SessionMinerTime
     Time of day (HH:mm) the session miner task's daily trigger fires. Defaults to '12:47'.
 
+.PARAMETER MemoryMapRefreshTaskName
+    Name of the scheduled task that runs the weekly memory map refresh from WSL. Defaults to
+    'Memory Map Refresh'.
+
+.PARAMETER MemoryMapRefreshDay
+    Day of the week the memory map refresh task's weekly trigger fires. Defaults to 'Sunday'.
+
+.PARAMETER MemoryMapRefreshTime
+    Time of day (HH:mm) the memory map refresh task's weekly trigger fires. Defaults to '09:17',
+    away from the Monday noon to 2 PM ET window and the 12:37 to 12:47 daily census and miner slot.
+
 .PARAMETER MemoryCurationTaskName
     Name of the scheduled task that runs the daily memory curation from WSL. Defaults to
     'Memory Curation'.
@@ -139,7 +150,7 @@
     Delay, in minutes, after logon before the watchdog's at-logon trigger fires. Defaults to 12.
 
 .PARAMETER WslExePath
-    Path to wsl.exe used as the usage census, session miner, memory curation, and task health tasks' action. Defaults to
+    Path to wsl.exe used as the usage census, session miner, memory map refresh, memory curation, and task health tasks' action. Defaults to
     %SystemRoot%\System32\wsl.exe.
 
 .PARAMETER ConhostPath
@@ -231,6 +242,13 @@ param(
 
     [string]$SessionMinerTime = '12:47',
 
+    [string]$MemoryMapRefreshTaskName = 'Memory Map Refresh',
+
+    [ValidateSet('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')]
+    [string]$MemoryMapRefreshDay = 'Sunday',
+
+    [string]$MemoryMapRefreshTime = '09:17',
+
     [string]$MemoryCurationTaskName = 'Memory Curation',
 
     [string]$MemoryCurationTime = '13:47',
@@ -302,6 +320,8 @@ try {
         -CodexCloudEnvironmentSyncTaskName $CodexCloudEnvironmentSyncTaskName -EnableCodexTasks:$EnableCodexTasks `
         -UsageCensusTaskName $UsageCensusTaskName -UsageCensusTime $UsageCensusTime `
         -SessionMinerTaskName $SessionMinerTaskName -SessionMinerTime $SessionMinerTime `
+        -MemoryMapRefreshTaskName $MemoryMapRefreshTaskName -MemoryMapRefreshDay $MemoryMapRefreshDay `
+        -MemoryMapRefreshTime $MemoryMapRefreshTime `
         -MemoryCurationTaskName $MemoryCurationTaskName -MemoryCurationTime $MemoryCurationTime `
         -TaskHealthTaskName $TaskHealthTaskName -TaskHealthTime $TaskHealthTime `
         -DockerWatchdogTaskName $DockerWatchdogTaskName -DockerWatchdogIntervalMinutes $DockerWatchdogIntervalMinutes `

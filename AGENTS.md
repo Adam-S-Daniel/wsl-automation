@@ -95,7 +95,8 @@ laptop asleep at their minute otherwise skipped the day (result 2147946720,
 `0x800710E0`; [evidence](docs/evidence/agents-md-observations.md)). The backup stays
 off it (above) because `wsl --export` dies in the post-wake window; these
 scripts only need a working `wsl.exe`, and the restart interval clears that
-window if a catch-up lands in it. Memory Curation, the waiting-feed
+window if a catch-up lands in it. `Memory Map Refresh` (weekly) sets the same
+three with its own 60 minute execution limit. Memory Curation, the waiting-feed
 publisher, the Docker watchdog and the Codex cloud sync do not set it (a missed
 run is skipped); the Claude settings sync sets it on its own.
 

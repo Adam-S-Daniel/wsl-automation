@@ -210,7 +210,7 @@ there is nothing for the keeper to wait out.
 ### Checkout update before every scripted task
 
 Every task action that runs a repo script (backup, keeper, ccstatusline sync,
-memory log, Claude settings sync, Codex Cloud sync, usage census, session miner, memory curation, waiting feed, task health, and the Docker watchdog) first updates that same
+memory log, Claude settings sync, Codex Cloud sync, usage census, session miner, memory map refresh, memory curation, waiting feed, task health, and the Docker watchdog) first updates that same
 checkout through one updater, `Update-WslAutomationRepo`, before it loads any
 task code. The two on-demand launcher actions invoke their CLIs directly and have
 no repo script to update. All six run from the one Windows checkout; the Bash
@@ -226,6 +226,7 @@ updater:
 | PowerShell (backup, keeper, ccstatusline, memory log, Claude settings sync, Codex Cloud, Docker watchdog) | `scripts/update-task-checkout.ps1` (`Initialize-WslAutomationTask`) | every run | 30 s per Git call |
 | Bash in WSL: usage census (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: session miner (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
+| Bash in WSL: memory map refresh (weekly) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: memory curation (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: task health (daily) | `scripts/update-task-checkout.sh` | every run | 300 s overall |
 | Bash in WSL: waiting feed (every minute) | `scripts/update-task-checkout.sh` | at most every 5 minutes | 120 s overall |
@@ -288,6 +289,7 @@ its placeholder values with yours.
 
 | Key | Task that uses it |
 | --- | --- |
+| `MEMORY_MAP_URL` | Memory map refresh (the claude-memory-map repository to clone) |
 | `SKILLS_EVALS_URL` | Usage census and Session miner (the skills-evals repository to clone; the census also dispatches its `explorer-data.yml`) |
 | `ACCOUNT_EXPORT_DIR`, `ACCOUNT_FEED_NAME` | Usage census, both optional: with both set the census also publishes skills-evals' `checks/account.json` (the AI Usage export folder as a WSL path, and the export's feed name for this loop's eval runs); with either missing it says `account checks: skipped` and nothing else changes |
 | `USAGE_EVENTS_URL`, `USAGE_EVENTS_MIRROR` | Usage census, both optional: with both set it keeps a no-prune bare mirror of the private usage-events repository's `persistent/*` branches (see the census task below) |
@@ -892,6 +894,43 @@ up the new PATH.
 - Check it:
   - `(Get-ScheduledTaskInfo -TaskName 'Session Miner').LastTaskResult` is `0`.
   - In WSL, `tail ~/.cache/session-miner.log`.
+
+### Memory map refresh task (default name: `Memory Map Refresh`)
+
+- Runs `scripts/run-memory-map-refresh.sh` inside the distro once a week, on
+  Sunday at 09:17 (`-MemoryMapRefreshDay`, `-MemoryMapRefreshTime`): away from
+  the Monday noon to 2 PM ET window and the 12:37 to 12:47 daily census and
+  miner slot. The wrapper shallow-clones claude-memory-map `main` and runs that
+  copy's `scripts/weekly_refresh.py`, which fetches cloud sessions (read-only),
+  reruns the collector, and when public files changed pushes a fresh branch and
+  opens a pull request. It never pushes to `main`. No model is called, so the
+  run spends no tokens and no plan allowance.
+- **Settings.** `MEMORY_MAP_URL` (the repository to clone) is required and has
+  no default; a missing value logs a line naming it and exits `2`. The optional
+  `OBSERVE_MEMORY_TRANSCRIPTS`, `OBSERVE_MEMORY_CLOUD_EVENTS`,
+  `OBSERVE_MEMORY_DESKTOP_APP_DATA` and `OBSERVE_MEMORY_CLAUDE_EXPORT` are
+  passed to the collector only when set (see `config/settings.env.example`).
+  The collector's private data lives in `~/.local/state/claude-memory-map`
+  (`MEMORY_MAP_STATE`), outside any repository.
+- The action is `wsl.exe` directly, as for the session miner:
+
+  ```
+  C:\Windows\System32\wsl.exe --distribution Ubuntu --cd "<scripts dir>" --exec /bin/bash ./run-memory-map-refresh.sh
+  ```
+
+- Runs as a background S4U task for the current Windows user (session 0), with
+  its own settings: allowed on battery, `-StartWhenAvailable` with 3 restarts
+  10 minutes apart, ignores a second overlapping instance, and a 60 minute
+  execution limit (the fetch and the collector can outlast the 15 minute limit
+  of the daily publish tasks).
+- Appends one line per run (UTC time, exit code, the script's one count-free
+  status line) to `~/.cache/memory-map-refresh.log` inside the distro.
+- Run it now: `Start-ScheduledTask -TaskName 'Memory Map Refresh'`. To try it
+  without pushing anything, run `bash scripts/run-memory-map-refresh.sh --dry-run`
+  in WSL.
+- Check it:
+  - `(Get-ScheduledTaskInfo -TaskName 'Memory Map Refresh').LastTaskResult` is `0`.
+  - In WSL, `tail ~/.cache/memory-map-refresh.log`.
 
 ### Memory curation task (default name: `Memory Curation`)
 
