@@ -57,6 +57,8 @@ import sys
 
 with open(os.environ["STUB_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\n")
+with open(os.environ["STUB_ARGV"], "a", encoding="utf-8") as argv_log:
+    argv_log.write(json.dumps(sys.argv[1:]) + "\n")
 with open(os.environ["STUB_OUTPUT_DIR_LISTING"], "w", encoding="utf-8") as listing:
     listing.write("\n".join(sorted(os.listdir(os.environ["STUB_OUTPUT_DIR"]))) + "\n")
 mode = os.environ.get("STUB_MODE", "ok")
@@ -87,6 +89,7 @@ export LOOP_STATUS_CHECKOUT="$test_root/state/skills-evals"
 export LOOP_STATUS_LOG="$test_root/cache/loop-status.log"
 export LOOP_STATUS_NOW=$now
 export STUB_CALLS="$test_root/calls"
+export STUB_ARGV="$test_root/argv"
 export STUB_OUTPUT_DIR="$test_root/published"
 export STUB_OUTPUT_DIR_LISTING="$test_root/listing"
 mkdir -p "$LOOP_STATUS_EXPORT_DIR" "$STUB_OUTPUT_DIR"
@@ -230,7 +233,8 @@ assert_eq "$(published '.schema')" 1 'the output is the schema-1 document'
 assert_eq "$(published '.marker')" v1 'the output is what the collector printed'
 assert_eq "$(call_count)" 1 'the collector runs once'
 assert_eq "$(sed -n 1p "$STUB_CALLS")" "collect --work $LOOP_STATUS_WORK_DIR --meter-history $LOOP_STATUS_METER_HISTORY --meter-latest $meter" 'the collector gets its work folder, the meter history and the meter-latest file'
-assert_no_match "$(cat "$STUB_CALLS")" 'claude-settings|claude-projects' 'no flag that writes the Claude settings file is passed'
+assert_no_match "$(cat "$STUB_CALLS")" 'claude-settings|claude-projects' 'with neither optional setting set, no Claude flag is passed'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(jq -nc --arg w "$LOOP_STATUS_WORK_DIR" --arg h "$LOOP_STATUS_METER_HISTORY" --arg m "$meter" '["collect","--work",$w,"--meter-history",$h,"--meter-latest",$m]')" 'the argument vector is exactly the three flags with their values'
 assert_match "$(cat "$STUB_OUTPUT_DIR_LISTING")" '^\.loop-status\.' 'the document is written to a temporary file beside the output while it runs'
 assert_eq "$(ls -A "$STUB_OUTPUT_DIR")" 'loop-status.json' 'no temporary file is left beside the output'
 assert_match "$(last_log)" '^2026-09-21T14:13:20Z exit=0 loop status: published bytes=29$' 'the published run is logged with the UTC time'
@@ -244,6 +248,64 @@ rm -rf -- "$STUB_OUTPUT_DIR"
 run
 assert_eq "$rc" 0 'a missing output folder is created'
 assert_eq "$(published '.marker')" v1 'the document lands in the new folder'
+
+# --- The optional Claude flags: each only when its setting is set ------------------
+# --claude-settings makes loop_status.py write the Claude Code settings file, so
+# it is passed only on the owner's explicit setting; neither has a default. Values
+# reach the collector as single arguments (the vector is compared as JSON).
+base_vector() {
+    jq -nc --arg w "$LOOP_STATUS_WORK_DIR" --arg h "$LOOP_STATUS_METER_HISTORY" --arg m "$meter" \
+        '["collect","--work",$w,"--meter-history",$h,"--meter-latest",$m]'
+}
+vector_with() { # extra arguments (as JSON strings) appended to the base vector
+    base_vector | jq -c ". + \$ARGS.positional" --jsonargs "$@"
+}
+settings_path="$test_root/claude home/it's \$HOME \"q\" ; touch pwned/settings.json"
+projects_path="$test_root/claude home/projects \`id\` *"
+reset_runs() {
+    rm -f -- "$STUB_CALLS" "$STUB_ARGV" "$LOOP_STATUS_OUTPUT"
+    set_meter_age 0
+}
+logged_before=$(log_count)
+
+reset_runs
+LOOP_STATUS_CLAUDE_SETTINGS=$settings_path run
+assert_eq "$rc" 0 'only LOOP_STATUS_CLAUDE_SETTINGS set: publishes'
+assert_eq "$out" 'loop status: published bytes=29' 'only LOOP_STATUS_CLAUDE_SETTINGS set: the output line is unchanged'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(vector_with '"--claude-settings"' "$(jq -nc --arg v "$settings_path" '$v')")" 'only LOOP_STATUS_CLAUDE_SETTINGS set: just --claude-settings, the path as one argument'
+
+reset_runs
+LOOP_STATUS_CLAUDE_PROJECTS=$projects_path run
+assert_eq "$rc" 0 'only LOOP_STATUS_CLAUDE_PROJECTS set: publishes'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(vector_with '"--claude-projects"' "$(jq -nc --arg v "$projects_path" '$v')")" 'only LOOP_STATUS_CLAUDE_PROJECTS set: just --claude-projects, the path as one argument'
+
+reset_runs
+LOOP_STATUS_CLAUDE_SETTINGS=$settings_path LOOP_STATUS_CLAUDE_PROJECTS=$projects_path run
+assert_eq "$rc" 0 'both set: publishes'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(vector_with '"--claude-settings"' "$(jq -nc --arg v "$settings_path" '$v')" '"--claude-projects"' "$(jq -nc --arg v "$projects_path" '$v')")" 'both set: both flags with their paths, after the three flags'
+[[ ! -e $test_root/pwned ]] || fail 'a value is never run as shell'
+assert_eq "$(call_count)" 1 'both set: the collector runs once'
+assert_eq "$(log_count)" $((logged_before + 3)) 'each of the three runs logs one line and the settings add none'
+assert_match "$(last_log)" ' exit=0 loop status: published bytes=29$' 'the log line of a run with both set is the usual one'
+
+# The settings file supplies them too, with ~/ expanded (the task has no environment).
+reset_runs
+cat >"$test_root/optional.env" <<'EOF_ENV'
+LOOP_STATUS_CLAUDE_SETTINGS=~/.claude/settings.json
+LOOP_STATUS_CLAUDE_PROJECTS=~/.claude/projects
+EOF_ENV
+WSL_AUTOMATION_SETTINGS="$test_root/optional.env" run
+assert_eq "$rc" 0 'both set in the settings file: publishes'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(vector_with '"--claude-settings"' "$(jq -nc --arg v "$HOME/.claude/settings.json" '$v')" '"--claude-projects"' "$(jq -nc --arg v "$HOME/.claude/projects" '$v')")" 'a ~/ value from the settings file expands to the home directory'
+
+# Unset (and empty) is today's behavior: no flag, no new output, no new log text.
+reset_runs
+LOOP_STATUS_CLAUDE_SETTINGS='' LOOP_STATUS_CLAUDE_PROJECTS='' run
+assert_eq "$rc" 0 'both empty: publishes'
+assert_eq "$out" 'loop status: published bytes=29' 'both empty: the output is the usual one line'
+assert_eq "$(tail -n 1 "$STUB_ARGV" | jq -c .)" "$(base_vector)" 'both empty: no Claude flag'
+assert_no_match "$(cat "$LOOP_STATUS_LOG")" 'claude|CLAUDE' 'no log line ever names the optional settings'
+reset_runs
 
 # --- The checkout is refreshed at most every 15 minutes --------------------------
 printf '%s\n' '# changed' >>"$fixture/scripts/loop_status.py"
