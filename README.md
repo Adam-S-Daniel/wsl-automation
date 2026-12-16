@@ -1121,8 +1121,18 @@ up the new PATH.
   and `SKILLS_EVALS_URL`, from the
   [settings file](#settings-file-for-the-bash-tasks-settingsenv) or the
   environment. A missing one makes the run exit `2` and log a line naming it.
-- It passes no `--claude-settings` flag, so it never writes Claude Code's
-  `settings.json` (only one process may write that file).
+- **Optional settings, no defaults:** `LOOP_STATUS_CLAUDE_SETTINGS` and
+  `LOOP_STATUS_CLAUDE_PROJECTS`. Each is passed to `loop_status.py` only when it
+  is set (as `--claude-settings` and `--claude-projects`, one argument each),
+  and with neither set the command is unchanged and nothing new is logged.
+  `--claude-settings` makes `loop_status.py` **write** that Claude Code
+  `settings.json` (it sets `subagentPromptCacheTtl` and nothing else, through a
+  temporary file and a rename), and only one process may write that file: set
+  `LOOP_STATUS_CLAUDE_SETTINGS` only after the AI Usage collector's own
+  `loopStatus` command has been switched off, so one writer remains.
+  `--claude-projects` only reads transcripts (it tallies cache writes), so it is
+  safe at any time. Both are WSL paths: `~/` is the distro's home, so a Claude
+  Code home on Windows is `/mnt/c/Users/<name>/.claude/...`.
 - The action is `conhost.exe --headless` around `wsl.exe`, the way the AI Usage
   collector registers itself, so no console window flashes every 5 minutes:
 

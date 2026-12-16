@@ -37,9 +37,17 @@
 # the document parses as schema 1 and fits the reader's 256 KB limit. A failed
 # run leaves the previous file in place; the page marks it stale on its own.
 #
-# This job passes no --claude-settings flag, so it never writes Claude Code's
-# settings.json (only one process may write that file); the collector's own
-# command still does.
+# Two optional settings carry loop_status.py's remaining flags (skills-evals#1265
+# phase 2 step 6): LOOP_STATUS_CLAUDE_SETTINGS (a Claude Code settings.json, passed
+# as --claude-settings) and LOOP_STATUS_CLAUDE_PROJECTS (the ~/.claude/projects
+# folder, passed as --claude-projects). Each is passed only when set, and each
+# alone; with neither set the command is what it was and nothing new is logged.
+# --claude-settings makes loop_status.py WRITE that file (it sets one key,
+# subagentPromptCacheTtl, atomically), and only one process may write Claude
+# Code's settings.json. So set LOOP_STATUS_CLAUDE_SETTINGS only once the AI Usage
+# collector's own loopStatus command no longer runs; while both run, leave it
+# unset. --claude-projects only reads transcripts, so it is safe at any time.
+# There is no default for either: the paths name the owner's own files.
 #
 # Time budget (the task's limit is 5 minutes): the checkout update at most 125
 # seconds, a depth-1 clone or fetch 45, the collection 115.
@@ -124,6 +132,16 @@ done
 if ((${#missing[@]})); then
     finish "loop status: setting ${missing[*]} is missing or invalid" 2
 fi
+# The optional settings (see the header). A missing one means "not enabled" and
+# is not an error; they are read in subshells so a lone one never leaks. Each
+# value reaches the collector as one argument of an array, never in a shell string.
+optional_flags=()
+for optional in 'LOOP_STATUS_CLAUDE_SETTINGS --claude-settings' 'LOOP_STATUS_CLAUDE_PROJECTS --claude-projects'; do
+    read -r optional_key optional_flag <<<"$optional"
+    if optional_value=$(wsl_automation_require_setting "$optional_key" 2>/dev/null && printf '%s' "${!optional_key}"); then
+        optional_flags+=("$optional_flag" "$optional_value")
+    fi
+done
 work_dir=$LOOP_STATUS_WORK_DIR
 meter_latest=${LOOP_STATUS_EXPORT_DIR%/}/meter-latest.json
 collector_run=${LOOP_STATUS_EXPORT_DIR%/}/collector-run.json
@@ -238,6 +256,7 @@ trap 'rm -f -- "$temporary" "$errors"' EXIT
 rc=0
 timeout --kill-after=5 "$collect_timeout" python3 "$collector" collect \
     --work "$work_dir" --meter-history "$meter_history" --meter-latest "$meter_latest" \
+    ${optional_flags[@]+"${optional_flags[@]}"} \
     >"$temporary" 2>"$errors" || rc=$?
 if ((rc != 0)); then
     # loop_status.py's own messages are fixed text ("loop status: ..."); nothing else is logged.
