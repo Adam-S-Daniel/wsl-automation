@@ -58,6 +58,26 @@ Describe 'Checkout mutex name policy' {
             finally { $mutex.Dispose() }
         }
     }
+
+    It 'grants the current user SID full control of a new mutex on Windows' -Skip:(-not $IsWindows) {
+        InModuleScope WslAutomation {
+            # A filtered token of the same user must be able to open a mutex an S4U task created.
+            Mock Get-WslAutomationRepoMutexName { "Local\WslAutomationTestMutex-Acl-$([guid]::NewGuid())" }
+            $mutex = New-WslAutomationRepoMutex -RepoPath $TestDrive
+            try {
+                $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+                # Exactly one explicit rule: a default DACL (user, SYSTEM, logon SID or the
+                # Administrators group, depending on the creating token) would show more.
+                $rules = @([Threading.ThreadingAclExtensions]::GetAccessControl($mutex).GetAccessRules(
+                        $true, $false, [Security.Principal.SecurityIdentifier]))
+                $rules.Count | Should -Be 1
+                $rules[0].IdentityReference | Should -Be $user
+                $rules[0].AccessControlType | Should -Be ([Security.AccessControl.AccessControlType]::Allow)
+                $rules[0].MutexRights | Should -Be ([Security.AccessControl.MutexRights]::FullControl)
+            }
+            finally { $mutex.Dispose() }
+        }
+    }
 }
 
 Describe 'Noninteractive Git process configuration' {
