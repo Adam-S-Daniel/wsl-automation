@@ -368,7 +368,8 @@ assert_match "$out" ' nonzero_results=1 ' 'two disabled failures are not counted
 default_line=$(grep -m1 '^readonly default_tasks=' "$script")
 assert_match "$default_line" 'Task Health Publish,Docker WSL Integration Watchdog' 'the default list ends with the watchdog'
 default_count=$(grep -o ',' <<<"$default_line" | wc -l)
-assert_eq "$default_count" 12 'the default list names thirteen tasks'
+assert_eq "$default_count" 13 'the default list names fourteen tasks'
+assert_match "$default_line" 'Memory Curation,Memory Map Refresh,Claude Waiting' 'the default list includes the weekly memory map refresh'
 assert_match "$default_line" 'ccstatusline Config Sync,WSL Memory Log,Codex Cloud' 'the default list includes the memory log task'
 reset_remote() { rm -rf -- "$test_root/clone"; git --git-dir="$remote" update-ref -d "refs/heads/$feed_ref"; }
 # An optional task (registered only by its own script) is asked for after the
