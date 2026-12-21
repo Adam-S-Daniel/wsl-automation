@@ -930,6 +930,10 @@ up the new PATH.
   in WSL.
 - Check it:
   - `(Get-ScheduledTaskInfo -TaskName 'Memory Map Refresh').LastTaskResult` is `0`.
+    `4` means the run finished but the cloud fetch has ended `partial` (out of
+    its time budget) for three or more runs in a row, so it is not keeping up;
+    the daily task health snapshot lists this task, so the fleet-health audit
+    sees that code.
   - In WSL, `tail ~/.cache/memory-map-refresh.log`.
 
 ### Memory curation task (default name: `Memory Curation`)
@@ -1219,7 +1223,7 @@ up the new PATH.
   ```
 
   - `schema`: always `1`. `generated_utc`: when the snapshot was made (UTC).
-  - `tasks`: one entry per registered task, in a fixed order (all thirteen
+  - `tasks`: one entry per registered task, in a fixed order (all fourteen
     wsl-automation tasks, this one included). `state` is the Task Scheduler
     state (`Ready`, `Running`, `Disabled`, ...) or `missing` when the task is
     not registered, in which case every other field is `null`. `last_result`
