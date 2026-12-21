@@ -205,6 +205,23 @@ there is nothing for the keeper to wait out.
    `.\scripts\install-ccstatusline.ps1` from a normal PowerShell 7 prompt; see
    [Windows runtime (one-time)](#windows-runtime-one-time).
 
+6. **Linters for the commit check (once per machine, again after a pin
+   bump).** The fleet commit check (`.githooks/agent-checks`) lints shell,
+   Python and workflow files with `shellcheck`, `ruff` and `actionlint`, but
+   only when they are on `PATH`: locally it never downloads a tool, and a
+   missing one skips that whole language. In the distro, run:
+
+   ```bash
+   bash scripts/install-lint-tools.sh          # installs into ~/.local/bin
+   bash scripts/install-lint-tools.sh --check  # exit 1 if any is missing or stale
+   ```
+
+   It installs the versions CI uses, reading each version and sha256 from
+   `.githooks/agent-checks` (so the pins live in one place), checks every
+   download against its digest, and leaves a tool already at the pinned
+   version alone. `~/.local/bin` must be on `PATH`; the script says so when it
+   is not.
+
 ## Task descriptions
 
 ### Checkout update before every scripted task
