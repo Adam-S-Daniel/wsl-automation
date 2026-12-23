@@ -1401,11 +1401,13 @@ error that names `-OwnerRoot`, the variable and the settings file.
   (for a dry run of the trust step, call `Set-AgentWorkspaceTrust -WhatIf`).
 - **Who answers Codex approval requests.** By the source at Codex's
   `rust-v0.180.0` tag (not measured on a machine), from 0.180.0 a trusted
-  folder with no `approvals_reviewer` set gets automatic approval review: a
-  model, not you, may approve a request such as running outside the sandbox.
-  To keep a person as the reviewer, add `approvals_reviewer = "user"` to
-  `config.toml`, above the first `[table]` line, in each home you use (WSL and
-  Windows). These scripts do not write that key.
+  folder with no `approvals_reviewer` set gets automatic approval review when
+  the model provider is OpenAI, the sandbox is workspace-write and the approval
+  policy is `on-request` (a trusted folder's default): a model, not you, may
+  approve a request such as running outside the sandbox. To keep a person as
+  the reviewer, add `approvals_reviewer = "user"` to `config.toml`, above the
+  first `[table]` line, in each home you use (WSL and Windows). These scripts
+  do not write that key.
 - `install-agent-trust-hook.ps1` writes a `post-checkout` hook into a git
   template directory (default `~/.git-templates/agent-trust`) and sets the
   global `init.templateDir` to it. The hook fires only on a fresh clone or
