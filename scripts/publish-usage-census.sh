@@ -19,7 +19,7 @@
 # logs a line naming it and exits 2.
 #
 # After a publish that pushed a changed census, it dispatches skills-evals'
-# explorer-data.yml on main (`gh workflow run`), so the Evals Explorer and the
+# explorer-data.yml on main (`gh workflow run`), so the ACSI Explorer and the
 # dashboard rebuild from the new census the same day instead of at the
 # workflow's next 09:41 UTC cron. "Pushed a changed census" is the publisher's
 # summary line carrying the public note `; published;` (skills-evals
