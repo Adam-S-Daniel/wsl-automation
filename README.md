@@ -829,7 +829,7 @@ up the new PATH.
   `gh workflow run explorer-data.yml` inside the clone it just made (so `gh`
   resolves the repository from the clone's origin; the workflow runs only on the
   default branch), so the
-  [Evals Explorer data](https://github.com/Adam-S-Daniel/skills-evals/blob/main/.github/workflows/explorer-data.yml)
+  [ACSI Explorer data](https://github.com/Adam-S-Daniel/skills-evals/blob/main/.github/workflows/explorer-data.yml)
   rebuilds the same day instead of at its 09:41 UTC cron. Unchanged and
   `--dry-run` runs dispatch nothing. A failed or timed-out dispatch keeps the push, appends
   `explorer dispatch: failed (...)` to the log line and exits `5` (a publisher
